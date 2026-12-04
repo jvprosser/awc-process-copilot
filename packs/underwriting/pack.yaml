@@ -1,0 +1,81 @@
+id: underwriting
+case_id_param: claim_id
+ontology: ontology/submissions.json
+playbook: playbook/playbook.yaml
+exemplars: exemplars.yaml
+cosine_labels:
+  - DECLINE
+  - INSPECTION
+  - REFER
+  - BIND
+  - REVIEW
+graph:
+  builder: generic
+  case_class: Submission
+  literals:
+    - line_of_business
+    - class_code
+    - naics_code
+    - financial_stability_tier
+    - construction_type
+    - protection_class
+    - flood_zone
+    - total_insured_value
+    - prior_claims_count
+    - claims_count_36m
+    - total_incurred_36m
+    - siu_score
+    - survey_age_months
+    - wind_tier
+    - year_built
+    - square_footage
+    - financial_score
+    - min_ocr_confidence
+    - sov_min_coinsurance_pct
+    - low_ocr_spans
+    - rental_review_detail
+    - four_point_review_detail
+    - loss_run_review_detail
+    - large_loss_review_detail
+    - tenant_roster_review_detail
+  booleans:
+    - is_in_flood_plain
+    - has_open_loss_past_36m
+    - inspection_completed
+    - has_underwriter
+    - has_ofac_match
+    - tax_lien_unresolved
+    - has_survey_on_file
+    - has_recent_cat_run
+    - wiring_updated
+    - has_sprinklers
+    - ocr_document_present
+    - sov_present
+    - sov_schedule_incomplete
+    - rental_worksheet_present
+    - rental_needs_review
+    - four_point_present
+    - four_point_needs_review
+    - loss_run_present
+    - loss_run_needs_review
+    - large_loss_present
+    - large_loss_needs_review
+    - tenant_roster_present
+    - tenant_roster_needs_review
+catalog:
+  mcp: iceberg-mcp-server-underwriting
+  database: underwriting
+  fixture_writes: false
+  notes: Labels compiled in iceberg-mcp-server-underwriting. fixtures/ remain golden for agent_studio/tests/test_underwriting_pack.py. Studio claim_id is the numeric submission id (9200).
+  reads:
+    get_submission_spine:
+      required: [claim_id]
+      fixture_dir: fixtures/get_submission_spine
+    get_submission_routing_signals:
+      required: [claim_id]
+      fixture_dir: fixtures/get_submission_routing_signals
+    get_senior_uw_referral_context:
+      required: [claim_id]
+      fixture_dir: fixtures/get_senior_uw_referral_context
+    list_underwriter_open_submissions:
+      required: [party_id]
