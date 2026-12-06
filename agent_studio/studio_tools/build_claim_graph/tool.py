@@ -52,10 +52,10 @@ class ToolParameters(BaseModel):
 
 
 def run_tool(config: UserParameters, args: ToolParameters) -> Any:
-    from ins_claims_agent import studio_io
-    from ins_claims_agent.graph.build_case_graph import build_case_graph
-    from ins_claims_agent.graph.build_claim_graph import build_claim_graph
-    from ins_claims_agent.paths import current_pack
+    from entry_ops_core import studio_io
+    from entry_ops_core.graph.build_case_graph import build_case_graph
+    from entry_ops_core.graph.build_claim_graph import build_claim_graph
+    from entry_ops_core.paths import current_pack
 
     assets = studio_io.configure_workflow_assets()
     claim_id = args.claim_id

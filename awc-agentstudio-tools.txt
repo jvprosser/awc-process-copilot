@@ -1,0 +1,132 @@
+This file defines the MCP servers the agent can call: other systems, and the tool folders inside this agent. It is one JSON object with a single key, "mcpServers", that maps a name you choose to that server's settings. Which agent may use which server is decided in config.json and in each sub-agent file, not here.
+Rules that Validate checks
+Optional. Must be a single JSON object with one key, "mcpServers".
+Each server name is your own choice, but "bundle" is reserved.
+A package server needs both "type" (PYTHON or NODE) and "package".
+"type" and "transport" must agree when both are set, and "sse" is refused.
+An "mcpb" entry may not also set a command, a url or a package.
+A folder "mcpb" must stay inside the agent; an https "mcpb" requires "sha256" (64 hexadecimal characters) and does not run yet (warning).
+"sha256" and "user_config" are only allowed together with "mcpb".
+Headers named Authorization, X-Api-Key, or ending in -token, -key or -secret, and env variables whose name contains TOKEN, SECRET, PASSWORD or KEY, must take their value from a sensitive user_config key (${user_config.<id>}), whatever the value is.
+Add > MCP server creates package and remote servers. Tool folders are added with Add > Tool.
+Common mistakes
+"package" without "type" (or the other way round): both are needed. "type" must be "PYTHON" or "NODE" in capitals.
+Using "sse" as the transport or type: it is not supported. Use "streamable_http".
+Naming a server "bundle": that name is reserved.
+Writing a token straight into "headers" or "env": it must be ${user_config.<id>}, with that id declared as sensitive in config.json.
+Mixing two ways in one server, for example "mcpb" together with "command", "url" or "package": pick one.
+Pointing "mcpb" at a folder outside this agent: it must be inside, as "tools/<name>".
+Adding a server here and expecting a sub-agent to use it: also list it under mcpServers in that sub-agent's file, unless the sub-agent lists none (then it uses the same servers as the main agent).
+
+Four ways to define a server (use exactly one per server)
+Setting	  What it does	     Allowed values
+type + package A server that is downloaded and started when needed. "package" is the package name; "type" says whether it is a Python or a Node package. Both are required together.	"type": "PYTHON" or "NODE", "package": text
+url  A server that is already running somewhere, reached over HTTP. Set "type" to "streamable_http" (or "http").       an https:// address
+mcpb A tool folder. Use "tools/<name>" for a folder inside this agent. An https address to a packaged tool also needs "sha256".	   "tools/<name>"
+command	    A program started on the same machine as the agent. Add "args" for its arguments.	      text, with "args": a list of text
+Other settings for a server
+Setting	       What it does	Allowed values
+args	       Arguments passed to the command or the package.	a list of text
+env	       Environment variables for a command or package server. A secret must be written as ${user_config.<id>}, never as the secret itself.	a map of name → text
+headers	       HTTP headers sent to a remote server, for example a token. A secret must be written as ${user_config.<id>}.   a map of name → text
+transport      How the agent talks to the server. Normally left out: it follows from the way the server is defined. If you set both "type" and "transport" they must agree.	"stdio" or "streamable_http"
+sha256	       The checksum of a packaged tool downloaded over https. Required for that case, and only allowed with "mcpb".    64 hexadecimal characters
+user_config    Values handed to a tool folder, usually references to keys declared in config.json. Only allowed with "mcpb".   a map of name → text
+Advanced
+Setting	What it does	Allowed values
+disclose     Set to false to always list this server's tools up front, even when config.json has toolDisclosure "on".	true or false
+trustAnnotations Whether to believe the server when it says a tool is read-only or destructive.	 true or false
+serviceType, instance, onAmbiguous  For servers provided by the platform: which kind of service and which instance to use, and what to do when more than one matches.	text, text, and "ask", "error" or "pin"
+
+
+Examples
+A server installed from a package
+{
+  "mcpServers": {
+  "web_search": { "type": "PYTHON", "package": "duckduckgo-mcp-server" }
+  }
+}
+
+A remote server reached over the network
+{
+  "mcpServers": {
+    "tickets": {
+    "type": "streamable_http",
+    "url": "https://mcp.example.com/mcp",
+    "headers": { "Authorization": "Bearer ${user_config.tickets_token}" }
+    }
+  }
+}
+
+A tool folder inside this agent
+{
+  "mcpServers": {
+      "text": { "mcpb": "tools/text" }
+  }
+}
+
+
+A local command
+{
+  "mcpServers": {
+  "local_db": {
+    "command": "python",
+    "args": ["-m", "my_db_server"],
+    "env": { "LOG_LEVEL": "info" }
+    }
+  }
+}
+			      
+
+
+
+
+
+You will be the product architect, I am the product owner, and GROK and cursor will be the software engineer.
+We are going to migrate this architecture to a newer version called Cloudera ANywhere Cloud agent studio.  We also will move claims to it's own pack and make the tools entirely generic, For example, changing the studio tools frlm build_claim_graph to build_entry_graph. where an entry could be a claim, an underwriting submission, an FNOL entry, etcWe are going to migrate this architecture to a newer version called Cloudera ANywhere Cloud agent studio.  We also will move claims to it's own pack and make the tools entirely generic, For example, changing the studio tools frlm build_claim_graph to build_entry_graph. where an entry could be a claim, an underwriting submission, an FNOL entry, etc
+
+You will be the product architect, I am the product owner, and GROK and cursor will be the software engin
+
+
+Before drafting the technical specifications for Grok and Cursor, I need your decisions on a few architectural shifts required by **Cloudera Anywhere Cloud (AWC) Agent Studio 2.0**, the **generic pack refactor**, and the **Impala-to-Trino migration**.
+
+### 1. AWC Agent Studio 2.0 Packaging & State Sharing
+
+AWC Agent Studio 2.0 replaces the old CrewAI + `/workflow_data` + thin `tool.py` model with versioned **Agent Bundles** (`.tar.gz`, ≤ 64 MB) containing `AGENTS.md`, `config.json`, `mcp.json`, sub-agents (`agents/*.md`), **Skills** (`skills/*/SKILL.md`), and **MCPB Tools** (`tools/*/manifest.json` using `uv` or `node`) running in a gVisor-isolated MCP Broker Runner.
+
+1. **Deployment topology per domain pack:** . We should deploy  a **single multi-domain Agent Bundle** that loads domain packs dynamically as Skills, however we will keep claims and underwriting in one agent and rollover and distributions in another,  Also, we will split FNOL out of Claims.  
+
+
+2. **Session state between generic tools:**  we go with  **Option A:**
+
+
+### 2. Trino Migration & Lake Connectivity
+
+3. **Trino access path:**  run_named_catalog tool be a custom uv MCPB tool using trino-python-client
+4. **Trino authentication:** , Knox SSO token exchange
+5. **Catalog/schema & SQL dialect:**  the Iceberg tables are already exposed in Trino under the same database/table names (e.g., `<trino_catalog>.car_insurance_claims.*`)
+We should standardize all catalog SQL on Trino ANSI SQL (removing Impala's `${var:...}`, `REFRESH`, and `INVALIDATE METADATA` statements)?
+
+
+
+### 3. Generic Tooling & `packs/claims/` Cutover
+
+6. **Generic tool & parameter contract:** Are you aligned on renaming the core tool surface to:
+* `run_named_catalog` (unchanged, parameterized by `entry_id` / `entry_type`)
+* `build_entry_graph`, `validate_entry_graph`, `route_entry`, `pre_route_text`, `save_entry_artifact`
+with `entry_id` (and optional `entry_type`, e.g., `claim`, `fnol`, `submission`, `distribution`) replacing `claim_id` across tool schemas and session artifacts?
+YES
+
+7. **Clean cutover vs. backward compatibility:** CLEAN CUTOVER
+
+
+
+### 4. AWC 2.0 Native Features & Environment
+
+8. **Scope for V1 spec:** Should the initial specification include:
+* `guardrails.yaml` (e.g., PII masking / intent routing)?  YES
+* **Tool approval policies / Plan Mode** for mutating catalog writes (e.g., `deny_claim`, `convert_fnol_to_claim`)? YES
+* Porting `probe-action-tests.md` into AWC 2.0 **Test Sets & Deterministic Evaluators**? YES
+
+
+9. **Air-gapped / wheelhouse requirement:** The target AWC cluster IS NOT **air-gapped**

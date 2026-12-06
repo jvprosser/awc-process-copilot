@@ -10,7 +10,7 @@ Three different jobs are easy to collapse. They are kept separate on purpose.
 
 | Job | Question | Owner |
 |---|---|---|
-| Lake I/O | What rows exist for this id, and what may we write? | Iceberg + Impala + a **named-query catalog** on MCP |
+| Lake I/O | What rows exist for this id, and what may we write? | Iceberg + Impala + a **named-query catalog** (MCP, or Studio `run_named_catalog`) |
 | Instance meaning | What is this case, and is the spine intact? | Session case JSON + field checks |
 | Next work | Which lane and specialist run next? | Git playbook + CEL probes |
 
@@ -21,20 +21,22 @@ Atlas (deferred) would answer “what *is* this table/column in the ontology?”
 ```text
 User
   └─ Orchestrator          no tools; Delegate only
-       ├─ Intake Agent     MCP catalog + Studio build / validate / route
+       ├─ Intake Agent     catalog + Studio build / validate / route
        ├─ Routing Agent    cosine pre_route_text (NL triage only)
-       └─ Specialist       MCP view label (if any) + playbook write
+       └─ Specialist       catalog view label (if any) + playbook write
 ```
+
+The catalog call is either MCP `run_named_query` / `run_named_write`, or the Studio tool `run_named_catalog`. Same labels. Attach one of those on the agent.
 
 **Structured intake** (user supplies a case/claim id):
 
 1. Orchestrator Delegates once to Intake Agent (Role `Intake Agent`).
-2. Intake Agent calls `run_named_query` for spine, then routing signals (catalog **labels**, not extra MCP tools).
+2. Intake Agent calls the catalog for spine, then routing signals (catalog **labels**, not extra tools). MCP: `run_named_query`. Studio: `run_named_catalog` with `op=query`.
 3. Intake Agent passes those JSON payloads, unmodified, into `build_claim_graph` → `validate_claim_graph` → `route_claim`.
 4. Intake Agent stops. Orchestrator Delegates once to Observation `coworker` (playbook YAML). If `coworker` is omitted, Final Answer the route JSON.
 5. Specialist may run one view label, then the playbook write (`create_litigation_task`, `create_pd_task`, `deny_claim`, or `write_audit_event`; Closeout and `DenyAudit` also `promote_audit_run`). `CollectIncidentReportNumber` writes `claim_{id}_sms.txt` when `sms_written` is true. `WaitForIncidentNumber` audits only (SMS already sent). `LitigationSupport`, `RequestPoliceReport`, and Deny steps mark a letter as recommended (`letter_on_request`); Studio `save_claim_letter` runs for those letters only when the user asks to write it.
 
-Custom Studio tools **cannot** call MCP in-process. The agent is the only bridge: MCP result → tool argument → session artifact.
+Custom Studio tools **cannot** call MCP in-process. The agent is the bridge: catalog JSON → `build_claim_graph` argument → session artifact. `run_named_catalog` does not start MCP. It reads Workflow Data and runs the label itself.
 
 Unstructured notes go to Routing Agent (`pre_route_text`, TF-IDF cosine). If a `claim_id` is present, structured intake still wins. Cosine does not override playbook probes.
 
@@ -48,7 +50,26 @@ Claims labels (live lake): `get_claim_spine`, `get_claim_routing_signals`, `get_
 
 Audit lands in Iceberg (`agent_run_audit` / `agent_run_evidence`), partitioned by `run_id`. Impala mode is **table-append**; `promote_audit_run` is a no-op success (`mode=table_append`). Hive WAP branches are a later fork, not this path.
 
-Think of the catalog as a **published data product API** over the same tables you would otherwise expose as views — except the consumer is an agent, and the contract is Git-reviewed Python rather than a BI semantic layer.
+Think of the catalog as a **published data product API** over the same tables you would otherwise expose as views — except the consumer is an agent, and the contract is Git-reviewed (compiled handlers, or Workflow Data `catalog.yaml`) rather than a BI semantic layer.
+
+### Studio catalog tool (`run_named_catalog`)
+
+One Studio tool stands in for MCP `list_named_queries`, `run_named_query`, and `run_named_write`. It does not replace `build_claim_graph`, `validate_claim_graph`, or `route_claim`. `op` is `query`, `write`, or `list`.
+
+The allow-list is Workflow Data `catalog/catalog.yaml` (`/workflow_data/catalog/catalog.yaml`), not the compiled MCP `READ_OPS` / `WRITE_OPS`. `package` selects the implementation:
+
+| `package` | What a label runs |
+|---|---|
+| `claims` (default) | `handler:` calls `iceberg-mcp-server-claims`, or `sql:` runs one file under `catalog/sql` |
+| `finserv` | `handler:` calls `iceberg-mcp-server-finserv` |
+| `underwriting` | `handler:` calls `iceberg-mcp-server-underwriting` |
+| `fixtures` | `fixture:` / `fixture_write:` reads or stubs JSON under Workflow Data `fixtures/`. No Impala |
+
+Each label has exactly one of `handler`, `sql`, or `fixture` / `fixture_write`. Unknown labels, unknown params, and a label in the wrong `reads` / `writes` section fail closed. A `sql:` file is one statement. `${name}` is replaced only from bound params (`database` must match `^[A-Za-z_][A-Za-z0-9_]*$`). A semicolon or an unbound placeholder is rejected. Reads must start with `SELECT`, `WITH`, `SHOW`, or `DESCRIBE`. Writes must start with `INSERT`, `UPDATE`, or `DELETE`. `claim_id`, `case_id`, `fnol_id`, `party_id`, and `submission_id` alias onto each other so one tool serves claims, notices, submissions, and distributions. An FNOL id may be `88` or `FNOL-2026-00088`.
+
+Claims `sql:` labels today are `get_fnol_spine` and `list_adjuster_open_claims`. The other claims labels in repo-root `catalog/catalog.yaml` are `handler:` and call the same Python as the claims MCP. Finserv and underwriting catalogs are handlers. Rollovers are `package: fixtures`.
+
+`IMPALA_*` for `handler` and `sql` labels must be on the **tool** process. They are still not tool `UserParameters`. Fixture labels do not open Impala. Detach MCP on that agent when this tool is attached, or the other way around. Do not give the agent both.
 
 ## Pattern: session case JSON, Git schema
 
@@ -64,7 +85,9 @@ Mapping from lake JSON → case JSON is code (claims builder) or `pack.yaml` fie
 
 `route_claim` evaluates Git playbook probes in priority order (CEL on case JSON; YAML `match` / `SELECT` still accepted). The first matching action wins (`next_step`, `agent_role`, `coworker`, `write`, `lane`, `allowed_tools`, `terminal`). Default action is human-review/wait.
 
-Probes bind CEL expressions to the case document (`litigation_indicator`, `triangle`, …). Rules are reviewed as YAML + CEL, not as prompt text and not as Iceberg UI config. MCP named queries still project lake facts onto that document.
+A playbook may list `exception_probes`. Those probes are all scored. Any hit returns the playbook `exception_review` as `next_step`, with `exceptions` on the route JSON and `disposition` set to the later action that would have won once the exceptions are cleared. Underwriting uses this for document exceptions (low OCR confidence, statement of values, rental worksheet, 4-point, loss run, large loss, tenant roster) before appetite and price. The claims playbook does not set `exception_probes`. First match still wins there.
+
+Probes bind CEL expressions to the case document (`litigation_indicator`, `triangle`, …). Rules are reviewed as YAML + CEL, not as prompt text and not as Iceberg UI config. Catalog labels still project lake facts onto that document.
 
 The playbook can name specialists that have not been configured in Agent Studio yet (`SiuAgent`, `SettlementAgent`, `DataQualityAgent`). Orchestrator must Final Answer the route JSON rather than invent a Role. `DenyAgent` and `HumanCitationReview` are now configured in Agent Studio.
 
@@ -106,16 +129,16 @@ Denial: CLOSED stays **approved** (Closeout). DENIED is the other terminal statu
 |---|---|---|
 | Mount | `/workflow_data` (`WORKFLOW_DATA_DIRECTORY`) | `/workspace` (`SESSION_DIRECTORY`) |
 | Access | Read-only | Read-write |
-| Contents | Schema JSON, playbook, `pack.yaml`, exemplars | `claim_{id}_case.json`, validation JSON, route JSON, `claim_{id}_letter.txt` (R1.2 / R2.1), `claim_{id}_sms.txt` (R2.0) |
+| Contents | Schema JSON, playbook, `pack.yaml`, exemplars, `catalog/catalog.yaml`, `catalog/sql/`, fixture packs also `fixtures/` | `claim_{id}_case.json`, validation JSON, route JSON, `claim_{id}_letter.txt` (R1.2 / R2.1), `claim_{id}_sms.txt` (R2.0) |
 | Scope | All tools in the workflow | Same, per run |
 
 Thin tools: each Studio tool is `tool.py` + `requirements.txt` only. Shared logic is `ins-claims-agent` pinned from git.
 
-MCP is a **separate** `uvx` stdio process started by the workflow engine. It inherits engine env plus the MCP registration `env` block. It does **not** get the tool-sandbox `/workflow_data` mount. Lake credentials (`IMPALA_*`) live on that MCP env, not in tool `UserParameters`.
+MCP is a **separate** `uvx` stdio process started by the workflow engine. It inherits engine env plus the MCP registration `env` block. It does **not** get the tool-sandbox `/workflow_data` mount. Lake credentials (`IMPALA_*`) live on that MCP env, not in tool `UserParameters`. `run_named_catalog` is the path that does see `/workflow_data`. Its `handler` and `sql` labels need the same `IMPALA_*` variables on the tool process instead.
 
 ## Pattern: domain packs (same control plane)
 
-A **pack** swaps schema JSON, playbook, cosine exemplars, and (for offline tests) fixture payloads. Studio tools stay `build_claim_graph` / `claim_id`. Claims MCP stays claims-only.
+A **pack** swaps schema JSON, playbook, cosine exemplars, `catalog/catalog.yaml`, and (for fixtures) JSON payloads. Studio graph tools stay `build_claim_graph` / `claim_id`. One project attaches either that domain’s MCP server or `run_named_catalog` pointed at that catalog file. Claims MCP stays claims-only. The Studio catalog tool is the one that can serve claims, finserv, underwriting, or fixtures by `package`.
 
 Claims today is the **default product**: walk-up to repo-root `ontology/` + `playbook/`. Do not move those trees until 402 has been proven from a pointer pack.
 
@@ -123,16 +146,16 @@ Claims today is the **default product**: walk-up to repo-root `ontology/` + `pla
 
 **Underwriting (live):** Impala database `underwriting` + MCP `iceberg-mcp-server-underwriting` (`INS_UW_MCP_V1`). Compiled labels only — no `PACK_ROOT`. Studio `claim_id` is the submission id. Pack fixture JSON remains golden for `agent_studio/tests/test_underwriting_pack.py`. Runbook: [packs/underwriting/README.md](../packs/underwriting/README.md).
 
-**Rollovers:** still fixture / `PACK_ROOT` on the claims MCP until distributions e2e is proven. Details: [finserv-pattern-pack-status.md](finserv-pattern-pack-status.md).
+**Rollovers:** fixture catalog, not Impala. `run_named_catalog` with `package: fixtures` reads `fixtures/` from Workflow Data. No `PACK_ROOT` on that tool. The claims MCP can still merge the same fixtures when `PACK_ROOT` is set. Details: [finserv-pattern-pack-status.md](finserv-pattern-pack-status.md).
 
 ## Pattern: agents as a thin control plane
 
 | Agent | Tools | Job |
 |---|---|---|
 | Orchestrator | None | Sequence and handoff; user cannot skip it |
-| Intake Agent | MCP + build/validate/route | Intake and one-shot catalog calls; stop after route |
+| Intake Agent | Catalog (MCP or `run_named_catalog`) + build/validate/route | Intake and one-shot catalog calls; stop after route |
 | Routing | `pre_route_text` only | Coarse NL label; not authoritative when an id is present |
-| Specialist | MCP (+ `save_claim_letter` when mapped) | One view (if mapped) + playbook write |
+| Specialist | Same catalog path (+ `save_claim_letter` when mapped) | One view (if mapped) + playbook write |
 
 CrewAI `Delegate` matches **Role**, not Name. Intake Role must be exactly `Intake Agent` (not `Manager agent`, which collides with Studio’s hierarchical Manager UI). Studio cutover: [`agent_studio/studio_tools/agents/manager_agent.md`](../agent_studio/studio_tools/agents/manager_agent.md).
 
@@ -143,8 +166,8 @@ The LLM is justified for NL ops and unstructured text. Hardship, RMD, ERISA, lit
 | Concern | Today | Later |
 |---|---|---|
 | Schema → ontology bind | Implicit (SQL handlers + builder maps + Git schema JSON) | Atlas business metadata `ontology.iri` on table/column GUIDs |
-| Access / masking | Impala principal on MCP; catalog fail-closed for SQL | Ranger policies; prefer tags from Atlas classifications |
-| Contract / quality | MCP catalog + per-run case JSON validate | ODCS / Atlas contracts for **table** drift; do not replace instance validate |
+| Access / masking | Impala principal on MCP, or on the `run_named_catalog` tool process; catalog fail-closed for SQL | Ranger policies; prefer tags from Atlas classifications |
+| Contract / quality | MCP catalog or Workflow Data `catalog.yaml`, plus per-run case JSON validate | ODCS / Atlas contracts for **table** drift; do not replace instance validate |
 
 Atlas is complementary catalog glue. It is not a triple store and not a SPARQL endpoint. Ranger does not define Claim vs LitigationCase. Session case JSON and `event_json` are outside Impala masking.
 
@@ -172,7 +195,8 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 
 | Term | Meaning |
 |---|---|
-| Probe | YAML `ASK`/`SELECT` or CEL on case JSON paths. First playbook match wins. |
+| Probe | YAML `ASK`/`SELECT` or CEL on case JSON paths. First playbook match wins, unless the playbook lists `exception_probes`. |
+| `exception_probes` | Probe ids that are all scored. Any hit returns `exception_review` and records the would-be `disposition`. Underwriting document checks. |
 | Playbook | YAML that orders probes and names the action. Not an ops runbook. |
 | `next_step` | Action id the specialist should perform. |
 | `agent_role` | Playbook specialist id (audit JSON). Not the CrewAI Delegate string. |
@@ -191,8 +215,12 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 
 | Term | Meaning |
 |---|---|
-| Named-query catalog | Compiled allow-list: label → params → Impala handler. |
-| Label | Catalog key (`get_claim_spine`). Not a registered MCP tool. |
+| Named-query catalog | Allow-list: label → params → Impala handler, one SQL file, or a fixture. Compiled on MCP (`READ_OPS` / `WRITE_OPS`), or Workflow Data `catalog/catalog.yaml` for `run_named_catalog`. |
+| Label | Catalog key (`get_claim_spine`). Not a registered MCP tool and not a separate Studio tool. |
+| `run_named_catalog` | Studio tool. `op` is `query`, `write`, or `list`. Same labels as MCP `run_named_query` / `run_named_write`. Does not start MCP. |
+| `package` | Catalog yaml key: `claims`, `finserv`, `underwriting`, or `fixtures`. Selects which handlers or fixture tree a label may call. |
+| `handler` | Catalog label implemented by a Python function in the MCP package named by `package`. |
+| `sql` | Catalog label implemented by one file under `catalog/sql`. `${name}` substitution. One statement. |
 | MCP V7 | Current four-tool surface: info, list, named read, named write. |
 | `READ_OPS` / `WRITE_OPS` | The two dicts that implement that catalog. |
 | `event_json` | JSON body on `write_audit_event`. Known keys become typed columns; the full object is stored in `payload_json`. |
@@ -213,7 +241,7 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 | `Intake Agent` | Exact CrewAI **Role** string required for Delegate to structured intake. Not Studio’s hierarchical Manager. |
 | Final Answer | CrewAI terminal reply. Orchestrator uses this when no coworker exists for a role. |
 | Configured in Agent Studio | Name / Role / Backstory / Goal (and tools table) set on the agent in Agent Studio. |
-| Workflow Data | Studio read-only tree: schema JSON, playbook, `pack.yaml`, exemplars. |
+| Workflow Data | Studio read-only tree: schema JSON, playbook, `pack.yaml`, exemplars, `catalog/catalog.yaml`, `catalog/sql/`, and `fixtures/` when `package` is `fixtures`. |
 | `UserParameters` | Studio tool config fields. Do not put lake credentials here. |
 | `WORKFLOW_DATA_DIRECTORY` | Env for the Workflow Data mount (`/workflow_data`). |
 | `SESSION_DIRECTORY` | Env for per-run artifacts (`/workspace`). |
@@ -225,7 +253,7 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 | Term | Meaning |
 |---|---|
 | Pack | Directory that swaps schema JSON, playbook, exemplars, and (for offline tests) fixtures. Studio tool names stay the same. |
-| `PACK_ROOT` | Host path on the **claims** MCP for rollover (and legacy) fixtures. Do not set on `iceberg-mcp-server-finserv` or `iceberg-mcp-server-underwriting`. |
+| `PACK_ROOT` | Host path on the **claims** MCP for rollover (and legacy) fixtures. Do not set on `iceberg-mcp-server-finserv` or `iceberg-mcp-server-underwriting`. Not used by `run_named_catalog` fixture packs. Those read Workflow Data `fixtures/`. |
 | `PACK_ID` | Rejected for the live distributions demo. Finserv MCP is a compiled catalog, not a fixture bake-in. |
 | Fixture | Canned JSON for a named query. Lake-shaped payload, not a routing rule. |
 | Pointer pack | `pack.yaml` that points at existing claims trees without moving them. |
@@ -247,6 +275,9 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 | Path | Role |
 |---|---|
 | `ontology/`, `playbook/` | Live claims schema JSON and router (402) |
+| `catalog/` | Claims `catalog.yaml` and `sql/` for Studio `run_named_catalog` |
+| `agent_studio/src/ins_claims_agent/named_catalog.py` | Studio catalog runner (handler, sql, or fixture) |
+| `agent_studio/studio_tools/run_named_catalog/` | Thin Studio tool: `op` + `label` |
 | `ddl/hive_iceberg/` | Iceberg DDL (claims, audit, `litigation_task`, `pd_task`); claims seed includes **404** deny file (`car_insurance_claims_seed_404.sql` for already-loaded lakes) |
 | `docs/pd-path-demo.md` | Repeatable PD demo on claim 401 (Impala + Orchestrator) |
 | `docs/deny-path-demo.md` | Repeatable DENIED demo on claim 404 (impairment flip + Orchestrator) |

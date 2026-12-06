@@ -1,0 +1,31 @@
+id: retirement_rollovers
+case_id_param: claim_id
+ontology: ontology/rollovers.json
+playbook: playbook/playbook.yaml
+exemplars: exemplars.yaml
+cosine_labels:
+  - ERISA
+  - ROLLOVER
+graph:
+  builder: generic
+  case_class: RolloverRequest
+  literals:
+    - request_status_code
+    - rollover_type_code
+    - plan_id
+    - participant_id
+  booleans:
+    - missing_spousal_consent
+    - missing_required_docs
+catalog:
+  fixture_writes: true
+  reads:
+    get_rollover_spine:
+      required: [claim_id]
+      fixture_dir: fixtures/get_rollover_spine
+    get_rollover_routing_signals:
+      required: [claim_id]
+      fixture_dir: fixtures/get_rollover_routing_signals
+    get_erisa_review_view:
+      required: [claim_id]
+      fixture_dir: fixtures/get_erisa_review_view

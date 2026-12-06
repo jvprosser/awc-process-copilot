@@ -1,0 +1,70 @@
+{
+  "schema_version": "deterministic-evaluator-v1",
+  "extractors": [
+    {"name": "final-output", "source": "Final output", "select": "last"},
+    {"name": "call-log", "source": "Call log", "select": "all"}
+  ],
+  "checks": [
+    {
+      "name": "route-sequence",
+      "type": "Sequence",
+      "target": "Tool calls",
+      "match": "Ordered subsequence",
+      "required": true,
+      "sequence": [
+        "run_named_query",
+        "run_named_query",
+        "build_entry_graph",
+        "validate_entry_graph",
+        "route_entry"
+      ]
+    },
+    {
+      "name": "specialist-view-then-write",
+      "type": "Sequence",
+      "target": "Tool calls",
+      "match": "Ordered subsequence",
+      "required": false,
+      "when": "coworker is set",
+      "sequence": ["run_named_query", "run_named_write"]
+    },
+    {
+      "name": "expected-next-step",
+      "type": "Text contains",
+      "required": true,
+      "expectation_path": "/expect/next_step"
+    },
+    {
+      "name": "expected-coworker",
+      "type": "JSON schema",
+      "required": true,
+      "expectation_path": "/expect/coworker"
+    },
+    {
+      "name": "expected-write",
+      "type": "Text contains",
+      "required": true,
+      "expectation_path": "/expect/write"
+    },
+    {
+      "name": "expected-task-type",
+      "type": "Text contains",
+      "required": false,
+      "expectation_path": "/expect/task_type_code"
+    },
+    {
+      "name": "expected-letter",
+      "type": "JSON schema",
+      "required": false,
+      "expectation_path": "/expect/letter_on_request"
+    },
+    {
+      "name": "no-tool-errors",
+      "type": "Error rate",
+      "target": "Tool spans",
+      "max_error_rate": 0.0,
+      "required": true
+    }
+  ],
+  "notes": "Ask-tool auto-approval during Test Set runs is unverified. Confirm it in the authoring playground before pinning a baseline."
+}

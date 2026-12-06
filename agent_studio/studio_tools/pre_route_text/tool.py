@@ -47,12 +47,12 @@ class ToolParameters(BaseModel):
 
 
 def run_tool(config: UserParameters, args: ToolParameters) -> Any:
-    from ins_claims_agent.pre_router.route_text import (
+    from entry_ops_core.pre_router.route_text import (
         DEFAULT_MARGIN,
         DEFAULT_THRESHOLD,
         route_unstructured,
     )
-    from ins_claims_agent import studio_io
+    from entry_ops_core import studio_io
 
     threshold = DEFAULT_THRESHOLD if args.threshold is None else float(args.threshold)
     margin = DEFAULT_MARGIN if args.margin is None else float(args.margin)

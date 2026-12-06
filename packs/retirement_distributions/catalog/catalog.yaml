@@ -46,7 +46,8 @@ reads:
     required: []
     optional: [database]
     summary: List tables
-    handler: get_schema
+    sql: sql/get_schema.sql
+    shape: tables
 
 writes:
   write_audit_event:

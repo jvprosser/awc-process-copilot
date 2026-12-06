@@ -40,8 +40,8 @@ class ToolParameters(BaseModel):
 def run_tool(config: UserParameters, args: ToolParameters) -> Any:
     from pathlib import Path
 
-    from ins_claims_agent import studio_io
-    from ins_claims_agent.graph.validate_graph import validate_claim_graph
+    from entry_ops_core import studio_io
+    from entry_ops_core.graph.validate_graph import validate_claim_graph
 
     studio_io.configure_workflow_assets()
     claim_id = args.claim_id

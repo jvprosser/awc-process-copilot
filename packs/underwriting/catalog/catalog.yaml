@@ -26,17 +26,22 @@ reads:
     required: [party_id]
     optional: [database]
     summary: Open submissions currently assigned to an underwriter
-    handler: list_underwriter_open_submissions
+    sql: sql/list_underwriter_open_submissions.sql
+    shape: rows
+    binds: [party_id]
   list_low_confidence_fields:
-    required: [claim_id]
-    optional: [database, case_id, submission_id, min_confidence_score]
+    required: [submission_id]
+    optional: [database, case_id, claim_id, entry_id, min_confidence_score]
     summary: Fields whose scanned words are below min_confidence_score (default 0.8)
-    handler: list_low_confidence_fields
+    sql: sql/list_low_confidence_fields.sql
+    shape: rows
+    binds: [submission_id, min_confidence_score]
   get_schema:
     required: []
     optional: [database]
     summary: List tables
-    handler: get_schema
+    sql: sql/get_schema.sql
+    shape: tables
 
 writes:
   write_submission_decline:

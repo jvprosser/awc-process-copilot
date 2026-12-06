@@ -1,0 +1,13 @@
+pii_masking:
+  apply_to: user_visible_text
+  types: [ssn, drivers_license, vin, account_number, phone]
+  tool_payloads: unmasked
+  session_files: unmasked
+  event_json: unmasked
+intent_routing:
+  min_confidence: 0.6
+  min_margin: 0.1
+  in_domain: retirement distributions, RMDs, hardships, QDROs, and rollovers
+  out_of_domain: auto claims, underwriting, and unrelated topics
+  overrides_pre_route_text: false
+  overrides_cel: false

@@ -1,0 +1,11 @@
+id: claims
+case_id_param: claim_id
+ontology: ontology/claims.json
+playbook: playbook/playbook.yaml
+exemplars: exemplars.yaml
+graph:
+  builder: triangle
+  case_class: AutoClaim
+catalog:
+  database: car_insurance_claims
+  notes: Claim-grain probes R0.1–R6.3. Triangle builder. Live Trino schema car_insurance_claims.

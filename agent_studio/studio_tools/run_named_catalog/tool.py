@@ -56,7 +56,7 @@ class ToolParameters(BaseModel):
 
 
 def run_tool(config: UserParameters, args: ToolParameters) -> Any:
-    from ins_claims_agent.named_catalog import execute
+    from entry_ops_core.named_catalog import execute
 
     params: dict[str, Any] = {}
     if args.params_json:

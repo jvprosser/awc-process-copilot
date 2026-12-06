@@ -1,5 +1,8 @@
 # PD path demo (claim 401)
 
+Lake resets below are Trino ANSI SQL against the Iceberg catalog. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
+
+
 Repeatable Agent Studio demo of the property-damage probes on seed **401**. Orchestrator chats, with Impala between them. The crew does **not** walk FNOL → payout in one run. Each **user message** classifies the current lake snapshot (Intake Agent always re-calls `get_claim_routing_signals`). A new message in the same chat is enough; a new chat also works.
 
 FNOL convert then PD uses claim **80088**, not 401. Runbook: [fnol-path-demo.md](fnol-path-demo.md#3-convert-then-pd-claim-80088). Leave **401** rows alone for this 401 path.
@@ -54,7 +57,6 @@ COMMENT 'PD work item from playbook next_step.'
 STORED BY ICEBERG
 TBLPROPERTIES ('format-version' = '2');
 
-INVALIDATE METADATA car_insurance_claims.pd_task;
 ```
 
 ---
@@ -144,14 +146,13 @@ WHERE claim_id = 401 AND purpose_code = 'COLLECT_INCIDENT_REPORT_NUMBER';
 This is the app update. Do **not** `UPDATE` if the table is empty — `INSERT` the intake row.
 
 ```sql
-INSERT INTO TABLE car_insurance_claims.claim_police_intake
+INSERT INTO car_insurance_claims.claim_police_intake
 SELECT CAST(401 AS BIGINT) AS claim_id,
        'SPD-25-11887' AS incident_report_number,
        'POLICYHOLDER_APP' AS source_code,
        CAST('2025-06-16 09:00:00' AS TIMESTAMP) AS collected_at,
        CAST(NULL AS STRING) AS run_id;
 
-INVALIDATE METADATA car_insurance_claims.claim_police_intake;
 
 SELECT incident_report_number, source_code
 FROM car_insurance_claims.claim_police_intake
@@ -195,7 +196,7 @@ The agent does **not** insert a `police_report` row. You do that next.
 ## 5. Advance lake — police present, still no fault
 
 ```sql
-INSERT INTO TABLE car_insurance_claims.police_report
+INSERT INTO car_insurance_claims.police_report
 SELECT CAST(5301 AS BIGINT), CAST(301 AS BIGINT), CAST(401 AS BIGINT),
        'SPD-25-11887', 'Springfield Police Department', CAST(12 AS BIGINT),
        CAST('2025-06-15 18:10:00' AS TIMESTAMP), CAST('2025-06-15' AS DATE),
@@ -203,7 +204,6 @@ SELECT CAST(5301 AS BIGINT), CAST(301 AS BIGINT), CAST(401 AS BIGINT),
        'Unit 2 cited for failure to reduce speed; rear-end collision.',
        CAST('2025-06-16 08:00:00' AS TIMESTAMP);
 
-INVALIDATE METADATA car_insurance_claims.police_report;
 
 SELECT COUNT(*) FROM car_insurance_claims.police_report WHERE claim_id = 401;
 -- expect 1
@@ -230,7 +230,7 @@ Please process claim 401.
 ## 7. Advance lake — restore fault (full PD facts)
 
 ```sql
-INSERT INTO TABLE car_insurance_claims.fault_determination
+INSERT INTO car_insurance_claims.fault_determination
 SELECT CAST(5401 AS BIGINT), CAST(401 AS BIGINT), CAST(301 AS BIGINT),
        CAST(503 AS BIGINT), CAST(3 AS BIGINT),
        CAST(20.00 AS DECIMAL(5,2)), CAST(80.00 AS DECIMAL(5,2)),

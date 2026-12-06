@@ -1,5 +1,8 @@
 # FNOL path demo (notice 88)
 
+Lake resets below are Trino ANSI SQL against the Iceberg catalog. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
+
+
 Repeatable Agent Studio demo of first-notice triage. A notice is **not** a claim. Seed **88** is Marcus Vance / `PA-9018442-01` / RAV4 garage scrape: active policy, listed vehicle, collision covered, no injury or third party, estimated 450 vs 1000 deductible, `RECORD_ONLY_NOTIFICATION`. First match is **F6** `ConvertFnolToIncidentOnly`.
 
 Leave **401** / **402** / **403** / **404** rows alone.
@@ -143,7 +146,7 @@ Please process claim 80088.
 Intake (after A0b):
 
 ```sql
-INSERT INTO TABLE car_insurance_claims.claim_police_intake
+INSERT INTO car_insurance_claims.claim_police_intake
 SELECT CAST(80088 AS BIGINT) AS claim_id,
        'SPD-26-88088' AS incident_report_number,
        'POLICYHOLDER_APP' AS source_code,
@@ -154,7 +157,7 @@ SELECT CAST(80088 AS BIGINT) AS claim_id,
 Police (after A1). `loss_event_id` **388**, location **588**:
 
 ```sql
-INSERT INTO TABLE car_insurance_claims.police_report
+INSERT INTO car_insurance_claims.police_report
 SELECT CAST(5388 AS BIGINT), CAST(388 AS BIGINT), CAST(80088 AS BIGINT),
        'SPD-26-88088', 'Springfield Police Department', CAST(12 AS BIGINT),
        CAST('2026-10-20 18:40:00' AS TIMESTAMP), CAST('2026-10-20' AS DATE),
@@ -166,7 +169,7 @@ SELECT CAST(5388 AS BIGINT), CAST(388 AS BIGINT), CAST(80088 AS BIGINT),
 Fault (after B). Insured operator **588** / party **15**:
 
 ```sql
-INSERT INTO TABLE car_insurance_claims.fault_determination
+INSERT INTO car_insurance_claims.fault_determination
 SELECT CAST(5488 AS BIGINT), CAST(80088 AS BIGINT), CAST(388 AS BIGINT),
        CAST(588 AS BIGINT), CAST(15 AS BIGINT),
        CAST(100.00 AS DECIMAL(5,2)), CAST(0.00 AS DECIMAL(5,2)),

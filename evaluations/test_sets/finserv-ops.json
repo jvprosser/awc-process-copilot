@@ -1,0 +1,17 @@
+{
+  "bundle": "finserv-ops-agent",
+  "cases": [
+    {"id": "dist-7001", "input": "Please process distribution 7001.", "expect": {"next_step": "ProcessDistribution", "coworker": "Distribution Ops Agent", "write": "write_audit_event"}},
+    {"id": "dist-7002", "input": "Please process distribution 7002.", "expect": {"next_step": "RequestSubstantiation", "coworker": "Client Communications Agent", "write": "send_client_notice"}},
+    {"id": "dist-7003", "input": "Please process distribution 7003.", "expect": {"next_step": "RmdReview", "coworker": "RMD Ops Agent", "write": "write_audit_event"}},
+    {"id": "dist-7011", "input": "Please process distribution 7011.", "expect": {"next_step": "HardshipCategoryReview", "coworker": "Exception Queue Agent", "write": "write_audit_event"}},
+    {"id": "dist-7012", "input": "Please process distribution 7012.", "expect": {"next_step": "ExcessAmountAudit", "coworker": "Exception Queue Agent", "write": "write_audit_event"}},
+    {"id": "dist-7013", "input": "Please process distribution 7013.", "expect": {"next_step": "RequestSelfCertification", "coworker": "Client Communications Agent", "write": "send_client_notice"}},
+    {"id": "dist-7014", "input": "Please process distribution 7014.", "expect": {"next_step": "SpousalConsentValidation", "coworker": "Compliance Ops Agent", "write": "write_audit_event"}},
+    {"id": "dist-7015", "input": "Please process distribution 7015.", "expect": {"next_step": "PlanLoanPrecheck", "coworker": "Exception Queue Agent", "write": "write_audit_event"}},
+    {"id": "dist-7016", "input": "Please process distribution 7016.", "expect": {"next_step": "EmergencyLimitCapReview", "coworker": "Exception Queue Agent", "write": "write_audit_event"}},
+    {"id": "dist-7017", "input": "Please process distribution 7017.", "expect": {"next_step": "LegalQdroReview", "coworker": "Compliance Ops Agent", "write": "write_audit_event"}},
+    {"id": "roll-8001", "input": "Please process rollover 8001.", "expect": {"next_step": "ErisaReview", "coworker": "ERISA Review Agent", "write": "write_audit_event"}},
+    {"id": "roll-8002", "input": "Please process rollover 8002.", "expect": {"next_step": "ProcessRollover", "coworker": "Rollover Ops Agent", "write": "write_audit_event"}}
+  ]
+}

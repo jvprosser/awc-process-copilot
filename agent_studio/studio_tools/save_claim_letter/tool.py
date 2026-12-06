@@ -47,7 +47,7 @@ class ToolParameters(BaseModel):
 def run_tool(config: UserParameters, args: ToolParameters) -> Any:
     from pathlib import Path
 
-    from ins_claims_agent import studio_io
+    from entry_ops_core import studio_io
 
     if hasattr(studio_io, "save_claim_letter"):
         saved = studio_io.save_claim_letter(

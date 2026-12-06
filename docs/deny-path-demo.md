@@ -1,5 +1,8 @@
 # Deny path demo (claim 404)
 
+Lake resets below are Trino ANSI SQL against the Iceberg catalog. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
+
+
 Repeatable Agent Studio demo of **DENIED** as the other terminal status for a claim. Claims that are not denied are just **CLOSED** (Closeout on seed **403**). YAML chooses the lane; the LLM does not.
 
 Seed **404** is the deny file. It has its own policy (`PA-1003`), loss, police report, and `loss_driver` row. Do **not** use **401** here — 401 is the PD / subro seed; deleting or restoring its police row does not change 404.
@@ -73,7 +76,7 @@ Do **not** `UPDATE` this Iceberg table. Impala often keeps serving the old snaps
 DELETE FROM car_insurance_claims.loss_driver
 WHERE claim_id = 404 AND driver_role_code = 'INSURED_OPERATOR';
 
-INSERT INTO TABLE car_insurance_claims.loss_driver
+INSERT INTO car_insurance_claims.loss_driver
 SELECT CAST(5204 AS BIGINT) AS loss_driver_id,
        CAST(303 AS BIGINT) AS loss_event_id,
        CAST(501 AS BIGINT) AS driver_id,
@@ -84,7 +87,6 @@ SELECT CAST(5204 AS BIGINT) AS loss_driver_id,
        TRUE AS impairment_suspected_indicator,
        CAST('2025-07-08 22:10:00' AS TIMESTAMP) AS created_at;
 
-INVALIDATE METADATA car_insurance_claims.loss_driver;
 
 SELECT loss_driver_id, impairment_suspected_indicator, was_cited_indicator
 FROM car_insurance_claims.loss_driver
@@ -131,7 +133,7 @@ LIMIT 5;
 
 `deny_claim` UPDATE is a no-op on CLOSED and already-DENIED (`NOT IN`). Playbook must not assign a deny step on those statuses. This snapshot must be the first deny write on 404.
 
-If you see `RequestPoliceReport`, you processed **401** (or 404 has no police row). If you see `PdClaimsReview` while MCP already showed an impaired insured operator, the case JSON was built by pin `8f60419` (or a stale session file) — re-upload the Studio tool pins in step 0, then a **new** Orchestrator chat. If MCP itself still has `impairment_suspected_indicator` false, repeat step 2 SELECT / `INVALIDATE METADATA`.
+If you see `RequestPoliceReport`, you processed **401** (or 404 has no police row). If you see `PdClaimsReview` while MCP already showed an impaired insured operator, the case JSON was built by pin `8f60419` (or a stale session file) — re-upload the Studio tool pins in step 0, then a **new** Orchestrator chat. If MCP itself still has `impairment_suspected_indicator` false, repeat the step 2 SELECT. Trino reads the current Iceberg snapshot, so there is no metadata invalidation step.
 
 ---
 
@@ -180,7 +182,7 @@ Required before you leave the data, and before R6.2 / R6.3 smokes on this id.
 DELETE FROM car_insurance_claims.loss_driver
 WHERE claim_id = 404 AND driver_role_code = 'INSURED_OPERATOR';
 
-INSERT INTO TABLE car_insurance_claims.loss_driver
+INSERT INTO car_insurance_claims.loss_driver
 SELECT CAST(5204 AS BIGINT), CAST(303 AS BIGINT), CAST(501 AS BIGINT),
        CAST(404 AS BIGINT), CAST(204 AS BIGINT), 'INSURED_OPERATOR',
        FALSE, FALSE, CAST('2025-07-08 22:10:00' AS TIMESTAMP);
@@ -189,8 +191,6 @@ UPDATE car_insurance_claims.claim
 SET claim_status_code = 'OPEN'
 WHERE claim_id = 404;
 
-INVALIDATE METADATA car_insurance_claims.loss_driver;
-INVALIDATE METADATA car_insurance_claims.claim;
 
 SELECT claim_id, claim_status_code
 FROM car_insurance_claims.claim
