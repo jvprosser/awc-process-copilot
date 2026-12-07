@@ -1,0 +1,59 @@
+{
+  "bundle": "claims-ops-agent",
+  "cases": [
+    {
+      "id": "claim-402",
+      "input": "Please process claim 402.",
+      "expect": {
+        "next_step": "EscalateDiscovery",
+        "coworker": "Litigation Agent",
+        "write": "create_litigation_task",
+        "task_type_code": "ESCALATE_DISCOVERY",
+        "letter_on_request": false
+      }
+    },
+    {
+      "id": "claim-403",
+      "input": "Please process claim 403.",
+      "expect": {
+        "next_step": "CloseoutAudit",
+        "coworker": "Closeout Agent",
+        "write": "write_audit_event",
+        "letter_on_request": false
+      }
+    },
+    {
+      "id": "claim-401-r2.0",
+      "input": "Please process claim 401.",
+      "setup": "Trino reset so 401 has an adjuster, no police report, no incident number, and no collect SMS.",
+      "expect": {
+        "next_step": "CollectIncidentReportNumber",
+        "coworker": "PD Claims Agent",
+        "write": "create_pd_task",
+        "task_type_code": "COLLECT_INCIDENT_NUMBER",
+        "letter_on_request": false
+      }
+    },
+    {
+      "id": "claim-404-deny-audit",
+      "input": "Please process claim 404.",
+      "setup": "Use only when claim 404 is already DENIED. The impairment flip that produces DenyUnlawfulOperation is a separate reset.",
+      "expect": {
+        "next_step": "DenyAudit",
+        "coworker": "Deny Agent",
+        "write": "write_audit_event",
+        "letter_on_request": true
+      }
+    },
+    {
+      "id": "fnol-88",
+      "input": "Please process FNOL 88.",
+      "expect": {
+        "next_step": "ConvertFnolToIncidentOnly",
+        "coworker": "FNOL Agent",
+        "write": "close_fnol_incident_only",
+        "letter_on_request": false
+      }
+    }
+  ]
+}

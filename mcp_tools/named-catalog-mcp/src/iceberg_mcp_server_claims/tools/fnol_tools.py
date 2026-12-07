@@ -7,6 +7,10 @@ import os
 from typing import Any, Callable
 
 from iceberg_mcp_server_claims.tools import claim_sql
+from iceberg_mcp_server_claims.tools.checkpoint_tools import (
+    checkpoints_from_rows,
+    latest_checkpoint_sql,
+)
 
 
 QueryFn = Callable[[str], list[dict[str, Any]]]
@@ -96,6 +100,7 @@ def get_fnol_routing_signals(
     try:
         signal_rows = qr(claim_sql.fnol_routing_signals_sql(fid, db))
         spine_rows = qr(claim_sql.fnol_spine_sql(fid, db))
+        checkpoint_rows = qr(latest_checkpoint_sql(db, fid))
     except Exception as exc:
         return json.dumps({"error": str(exc), "fnol_id": int(fid), "database": db})
 
@@ -117,6 +122,7 @@ def get_fnol_routing_signals(
     signals["intake_purpose_code"] = spine.get("intake_purpose_code")
     signals["triage_status_code"] = spine.get("triage_status_code")
     signals["fnol_exists"] = True
+    signals["checkpoints"] = checkpoints_from_rows(checkpoint_rows)
     return json.dumps(
         {
             "fnol_id": int(fid),

@@ -1,0 +1,9 @@
+version: "1"
+# User-visible input and output only. Tool calls and tool results stay unmasked.
+# Intent stays with pre_route_text. Domain: property and casualty underwriting submissions.
+checks:
+  - id: contact-pii
+    type: pii_regex
+    positions: [input, output]
+    action: mask
+    entities: [EMAIL, PHONE, SSN, CREDIT_CARD]

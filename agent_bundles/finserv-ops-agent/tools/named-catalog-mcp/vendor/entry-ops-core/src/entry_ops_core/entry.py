@@ -189,11 +189,12 @@ def save_entry_artifact(
     *,
     user_requested: bool = False,
     sms_written: bool = False,
+    playbook_required: bool = False,
 ) -> dict[str, Any]:
     kind = (artifact_type or "").strip().lower()
     if kind not in {"letter", "sms"}:
         raise ValueError("artifact_type must be letter or sms")
-    if kind == "letter" and not user_requested:
+    if kind == "letter" and not user_requested and not playbook_required:
         raise ValueError("letters are written only when the user asks")
     if kind == "sms" and not sms_written:
         raise ValueError("SMS is written only when sms_written is true")

@@ -20,7 +20,7 @@ def test_insert_litigation_task_sql():
             "run_id": "demo-402-e2e",
         },
     )
-    assert "INSERT INTO car_insurance_claims.litigation_task" in sql
+    assert 'INSERT INTO "iceberg-base"."car_insurance_claims".litigation_task' in sql
     assert "ESCALATE_DISCOVERY" in sql
     assert "9101" in sql
     assert "402" in sql
@@ -53,7 +53,7 @@ def test_create_litigation_task_ok(monkeypatch):
     assert payload["task_type_code"] == "ESCALATE_DISCOVERY"
     assert payload["claim_id"] == 402
     assert payload["table"] == "litigation_task"
-    assert "INSERT INTO car_insurance_claims.litigation_task" in captured[0]
+    assert 'INSERT INTO "iceberg-base"."car_insurance_claims".litigation_task' in captured[0]
 
 
 def test_create_litigation_task_rejects_bad_type():

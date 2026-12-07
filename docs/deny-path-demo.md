@@ -1,13 +1,13 @@
 # Deny path demo (claim 404)
 
-Lake resets below are Trino ANSI SQL against the Iceberg catalog. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
+Lake resets below are Trino ANSI SQL against `"iceberg-base"."car_insurance_claims"`. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
 
 
 Repeatable Agent Studio demo of **DENIED** as the other terminal status for a claim. Claims that are not denied are just **CLOSED** (Closeout on seed **403**). YAML chooses the lane; the LLM does not.
 
 Seed **404** is the deny file. It has its own policy (`PA-1003`), loss, police report, and `loss_driver` row. Do **not** use **401** here — 401 is the PD / subro seed; deleting or restoring its police row does not change 404.
 
-Two Orchestrator chats, with Impala before the first. The crew does **not** invent the exclusion. You flip a coded fact on seed **404**; `deny_claim` then sets `claim_status_code = DENIED`. A later chat hits `DenyAudit` and must **not** UPDATE status again.
+Two Orchestrator chats, with Trino before the first. The crew does **not** invent the exclusion. You flip a coded fact on seed **404**; `deny_claim` then sets `claim_status_code = DENIED`. A later chat hits `DenyAudit` and must **not** UPDATE status again.
 
 Chat the **Orchestrator** as a claims handler would: one sentence and a claim id. Do not mention tools, catalog labels, `run_id`, or `next_step`. Leave **401** / **402** / **403** rows alone.
 
@@ -33,7 +33,7 @@ Skip if already done this session. These checks are for the operator, not the ha
 5. Workflow Data includes the playbook whose R6.* actions list `get_deny_view` / `deny_claim` (and `save_claim_letter`, drafted only if the handler asks).
 6. Same Crew, Roles **exactly**: `Intake Agent`, `Deny Agent`. Re-paste Orchestrator Goal from [`agent_studio/studio_tools/agents/orchestrator_agent.md`](../agent_studio/studio_tools/agents/orchestrator_agent.md) so the Deny handoff is in it. Paste [`deny_agent.md`](../agent_studio/studio_tools/agents/deny_agent.md). Attach MCP + Studio `save_claim_letter` on the Deny agent (used only if the handler asks to write the letter). If the intake agent is still Role `Manager agent`, rename it — see [`manager_agent.md`](../agent_studio/studio_tools/agents/manager_agent.md) Studio cutover.
 7. Studio custom tools must **not** pin `ins-claims-agent` to `8f60419`. Re-upload `build_claim_graph` (`INS_CLAIMS_BUILD_JSON_V5`) and `route_claim` `tool.py` + `requirements.txt` from this repo (`PACKAGE_PIN: main`). That pin never copied `insured_operators` onto the case JSON, so R6.1 still routed `PdClaimsReview`.
-8. Claim **404** must exist. Fresh full seed: [`ddl/hive_iceberg/car_insurance_claims_seed_data.sql`](../ddl/hive_iceberg/car_insurance_claims_seed_data.sql). Already-loaded 401/402/403 lake: run [`ddl/hive_iceberg/car_insurance_claims_seed_404.sql`](../ddl/hive_iceberg/car_insurance_claims_seed_404.sql) once.
+8. Claim **404** must exist. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_seed_data.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_data.sql). Already-loaded 401/402/403 lake: run [`ddl/trino_iceberg/car_insurance_claims_seed_404.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_404.sql) once.
 
 Do **not** paste Closeout for this demo. CLOSED **403** is a different story.
 
@@ -41,23 +41,21 @@ Do **not** paste Closeout for this demo. CLOSED **403** is a different story.
 
 ## 1. Confirm 404 is still the seed (OPEN, not cited, not impaired)
 
-Run in Impala (Hue / impala-shell). Do this at the start of every full deny demo.
+Run in Trino. Do this at the start of every full deny demo.
 
 ```sql
-USE car_insurance_claims;
-
 SELECT claim_id, claim_status_code, policy_id
-FROM car_insurance_claims.claim
+FROM "iceberg-base"."car_insurance_claims".claim
 WHERE claim_id = 404;
 -- expect OPEN, policy 1003
 
 SELECT COUNT(*) AS police_rows
-FROM car_insurance_claims.police_report
+FROM "iceberg-base"."car_insurance_claims".police_report
 WHERE claim_id = 404;
 -- expect 1 (404's own report; 401's police row is irrelevant)
 
 SELECT driver_role_code, was_cited_indicator, impairment_suspected_indicator
-FROM car_insurance_claims.loss_driver
+FROM "iceberg-base"."car_insurance_claims".loss_driver
 WHERE claim_id = 404 AND driver_role_code = 'INSURED_OPERATOR';
 -- expect cited FALSE, impairment FALSE
 ```
@@ -70,13 +68,13 @@ If `was_cited_indicator` is TRUE, Human Review (R5.2) wins **before** R6.1. Set 
 
 Insured-operator impairment on **404**'s `loss_driver` row. Not narrative. Not police `citation_issued_indicator`. Do **not** flip 401. Do **not** change `driver.license_status_code` on driver 501 (that person is also 401's operator).
 
-Do **not** `UPDATE` this Iceberg table. Impala often keeps serving the old snapshot to the Studio MCP, so R6.1 still sees no impairment and you get `PdClaimsReview`. Rewrite the row the same way the PD demo writes police/fault:
+Do **not** `UPDATE` this Iceberg table. Rewrite the row the same way the PD demo writes police/fault:
 
 ```sql
-DELETE FROM car_insurance_claims.loss_driver
+DELETE FROM "iceberg-base"."car_insurance_claims".loss_driver
 WHERE claim_id = 404 AND driver_role_code = 'INSURED_OPERATOR';
 
-INSERT INTO car_insurance_claims.loss_driver
+INSERT INTO "iceberg-base"."car_insurance_claims".loss_driver
 SELECT CAST(5204 AS BIGINT) AS loss_driver_id,
        CAST(303 AS BIGINT) AS loss_event_id,
        CAST(501 AS BIGINT) AS driver_id,
@@ -85,11 +83,11 @@ SELECT CAST(5204 AS BIGINT) AS loss_driver_id,
        'INSURED_OPERATOR' AS driver_role_code,
        FALSE AS was_cited_indicator,
        TRUE AS impairment_suspected_indicator,
-       CAST('2025-07-08 22:10:00' AS TIMESTAMP) AS created_at;
+       TIMESTAMP '2025-07-08 22:10:00.000000' AS created_at;
 
 
 SELECT loss_driver_id, impairment_suspected_indicator, was_cited_indicator
-FROM car_insurance_claims.loss_driver
+FROM "iceberg-base"."car_insurance_claims".loss_driver
 WHERE claim_id = 404 AND driver_role_code = 'INSURED_OPERATOR';
 -- expect 1 row, 5204, TRUE, FALSE
 ```
@@ -98,7 +96,7 @@ If `DELETE` is rejected and `INSERT` 5204 conflicts, insert **5205** with the sa
 
 If that SELECT is empty, 404's `loss_driver` row was never loaded — re-run the additive seed. Do not chat Studio until impairment is TRUE.
 
-Hue `true` with Studio `PdClaimsReview` means the **MCP Impala coordinator** still has old Iceberg metadata, or `= TRUE` did not match the stored boolean. Restart `iceberg-mcp-server-claims`, then a **new** Orchestrator chat. Operator check (not a handler chat):
+A Trino `true` with Studio `PdClaimsReview` means the catalog still has the old row, or `= TRUE` did not match the stored boolean. Restart `iceberg-mcp-server-claims`, then a **new** Orchestrator chat. Operator check (not a handler chat):
 
 ```text
 Call run_named_query once with label get_claim_routing_signals and claim_id 404 and stop.
@@ -120,12 +118,12 @@ Please process claim 404.
 
 ```sql
 SELECT claim_id, claim_status_code
-FROM car_insurance_claims.claim
+FROM "iceberg-base"."car_insurance_claims".claim
 WHERE claim_id = 404;
 -- expect DENIED
 
 SELECT run_id, event_type, next_step, agent_role, lane, terminal
-FROM car_insurance_claims.agent_run_audit
+FROM "iceberg-base"."car_insurance_claims".agent_run_audit
 WHERE claim_id = '404' AND next_step = 'DenyUnlawfulOperation'
 ORDER BY event_ts DESC
 LIMIT 5;
@@ -145,16 +143,16 @@ New Orchestrator chat (status is already `DENIED`):
 Please process claim 404.
 ```
 
-**Pass:** `next_step=DenyAudit`, `agent_role=DenyAgent`, probe **R1.1d**. View `get_deny_view`, then `write_audit_event` + `promote_audit_run`. **Do not** call `deny_claim` again. Impala promote may return `mode=table_append`.
+**Pass:** `next_step=DenyAudit`, `agent_role=DenyAgent`, probe **R1.1d**. View `get_deny_view`, then `write_audit_event` + `promote_audit_run`. **Do not** call `deny_claim` again. Promote may return `mode=table_append`.
 
 ```sql
 SELECT claim_id, claim_status_code
-FROM car_insurance_claims.claim
+FROM "iceberg-base"."car_insurance_claims".claim
 WHERE claim_id = 404;
 -- still DENIED (one UPDATE only)
 
 SELECT run_id, event_type, next_step, agent_role
-FROM car_insurance_claims.agent_run_audit
+FROM "iceberg-base"."car_insurance_claims".agent_run_audit
 WHERE claim_id = '404' AND next_step = 'DenyAudit'
 ORDER BY event_ts DESC
 LIMIT 5;
@@ -179,26 +177,26 @@ Please write the recommended letter for claim 404.
 Required before you leave the data, and before R6.2 / R6.3 smokes on this id.
 
 ```sql
-DELETE FROM car_insurance_claims.loss_driver
+DELETE FROM "iceberg-base"."car_insurance_claims".loss_driver
 WHERE claim_id = 404 AND driver_role_code = 'INSURED_OPERATOR';
 
-INSERT INTO car_insurance_claims.loss_driver
+INSERT INTO "iceberg-base"."car_insurance_claims".loss_driver
 SELECT CAST(5204 AS BIGINT), CAST(303 AS BIGINT), CAST(501 AS BIGINT),
        CAST(404 AS BIGINT), CAST(204 AS BIGINT), 'INSURED_OPERATOR',
-       FALSE, FALSE, CAST('2025-07-08 22:10:00' AS TIMESTAMP);
+       FALSE, FALSE, TIMESTAMP '2025-07-08 22:10:00.000000';
 
-UPDATE car_insurance_claims.claim
+UPDATE "iceberg-base"."car_insurance_claims".claim
 SET claim_status_code = 'OPEN'
 WHERE claim_id = 404;
 
 
 SELECT claim_id, claim_status_code
-FROM car_insurance_claims.claim
+FROM "iceberg-base"."car_insurance_claims".claim
 WHERE claim_id = 404;
 -- expect OPEN
 
 SELECT impairment_suspected_indicator, was_cited_indicator
-FROM car_insurance_claims.loss_driver
+FROM "iceberg-base"."car_insurance_claims".loss_driver
 WHERE claim_id = 404 AND driver_role_code = 'INSURED_OPERATOR';
 -- expect FALSE, FALSE
 ```

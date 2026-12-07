@@ -1,0 +1,41 @@
+{
+  "bundle": "underwriting-ops-agent",
+  "cases": [
+    {
+      "id": "uw-9100",
+      "input": "Please process submission 9100.",
+      "expect": {
+        "next_step": "DECLINE_UNINSURABLE_CLASS",
+        "coworker": "Underwriting Intake Specialist",
+        "write": "write_submission_decline"
+      }
+    },
+    {
+      "id": "uw-9101",
+      "input": "Please process submission 9101.",
+      "expect": {
+        "next_step": "HOLD_COMPLIANCE_FREEZE",
+        "coworker": "Underwriting Review Agent",
+        "write": "write_audit_event"
+      }
+    },
+    {
+      "id": "uw-9102",
+      "input": "Please process submission 9102.",
+      "expect": {
+        "next_step": "DECLINE_ADVERSE_LOSS_HISTORY",
+        "coworker": "Underwriting Intake Specialist",
+        "write": "write_submission_decline"
+      }
+    },
+    {
+      "id": "uw-9103",
+      "input": "Please process submission 9103.",
+      "expect": {
+        "next_step": "REFER_TO_SPECIAL_INVESTIGATIONS",
+        "coworker": "Underwriting Review Agent",
+        "write": "write_audit_event"
+      }
+    }
+  ]
+}

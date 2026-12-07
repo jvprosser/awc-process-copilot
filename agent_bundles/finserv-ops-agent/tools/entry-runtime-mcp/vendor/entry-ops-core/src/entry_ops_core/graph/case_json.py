@@ -155,6 +155,12 @@ def build_claim_case(
         "has_subrogation_case": has_subrogation_case,
         "subrogation_case_id": signals.get("subrogation_case_id"),
         "subrogation_status_code": signals.get("subrogation_status_code"),
+        "checkpoints": _checkpoints(signals),
+        "paid_loss_amount": _amount(signals.get("paid_loss_amount")),
+        "deductible_amount": _amount(signals.get("deductible_amount")),
+        "adverse_fault_percent": _amount(signals.get("adverse_fault_percent")),
+        "fault_basis_code": _iso_date_or_str(signals.get("fault_basis_code")),
+        "net_recoverable_amount": _net_recoverable(signals),
         "fraud_outcome_code": fraud_code,
         "has_siu_suspected": fraud_code in ("SUSPECTED", "PENDING"),
         "spine": spine,
@@ -222,6 +228,7 @@ def build_fnol_case(
         ),
         "spine": spine,
         "signals": signals,
+        "checkpoints": _checkpoints(signals),
     }
     return case
 
@@ -264,6 +271,7 @@ def build_pack_case(
     case["spine"] = spine
     case["signals"] = signals
     case.update({k: v for k, v in merged.items() if k not in case})
+    case["checkpoints"] = _checkpoints(signals if isinstance(signals, dict) else merged)
     return case
 
 
@@ -271,6 +279,46 @@ def _field_names(mapping_or_list: Any) -> list[str]:
     if isinstance(mapping_or_list, dict):
         return [str(k) for k in mapping_or_list]
     return [str(x) for x in (mapping_or_list or [])]
+
+
+def _checkpoints(signals: dict[str, Any]) -> dict[str, str]:
+    raw = None
+    if isinstance(signals, dict):
+        raw = signals.get("checkpoints")
+        inner = signals.get("signals")
+        if not isinstance(raw, dict) and isinstance(inner, dict):
+            raw = inner.get("checkpoints")
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        str(key): "" if value is None else str(value)
+        for key, value in raw.items()
+        if str(key) != "response_notes"
+    }
+
+
+def _amount(value: Any) -> float:
+    if isinstance(value, bool) or value in (None, ""):
+        return 0.0
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _net_recoverable(signals: dict[str, Any]) -> float:
+    if signals.get("net_recoverable_amount") not in (None, ""):
+        return _amount(signals.get("net_recoverable_amount"))
+    paid = _amount(signals.get("paid_loss_amount"))
+    deductible = _amount(signals.get("deductible_amount"))
+    fault = _amount(signals.get("adverse_fault_percent"))
+    if (
+        signals.get("paid_loss_amount") in (None, "")
+        and signals.get("deductible_amount") in (None, "")
+        and signals.get("adverse_fault_percent") in (None, "")
+    ):
+        return 0.0
+    return (paid + deductible) * (fault / 100.0)
 
 
 def _as_bool(value: Any) -> bool:

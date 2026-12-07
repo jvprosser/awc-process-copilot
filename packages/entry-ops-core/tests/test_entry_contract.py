@@ -158,6 +158,14 @@ def test_letter_requires_user_request(tmp_path, monkeypatch):
     else:
         raise AssertionError("expected ValueError")
     saved = save_entry_artifact(
+        "claims",
+        402,
+        "letter",
+        "Subject: Police report request SPD-25-11887",
+        playbook_required=True,
+    )
+    assert saved["file_path"].endswith("_letter.txt")
+    saved = save_entry_artifact(
         "claims", 402, "sms", "Reply with the incident number", sms_written=True
     )
     assert saved["bytes_written"] > 0

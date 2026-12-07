@@ -4,7 +4,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from entry_ops_core.named_catalog import HANDLER_NAMES, execute, load_catalog, render_sql
+import pytest
+
+from entry_ops_core.named_catalog import (
+    _IDENT,
+    HANDLER_NAMES,
+    execute,
+    load_catalog,
+    prepare_sql,
+    render_sql,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 CATALOG = ROOT / "packs" / "claims" / "catalog" / "catalog.yaml"
@@ -44,7 +53,8 @@ def test_unknown_label_and_wrong_op_fail_closed():
     assert unknown["error"] == "unknown label"
 
 
-def test_fnol_spine_sql_shapes_the_collision_row():
+def test_fnol_spine_sql_shapes_the_collision_row(monkeypatch):
+    monkeypatch.delenv("TRINO_CATALOG", raising=False)
     seen: list[tuple[str, list]] = []
 
     def query_rows(sql: str, params: list):
@@ -74,7 +84,7 @@ def test_fnol_spine_sql_shapes_the_collision_row():
     sql, params = seen[0]
     assert "pc.coverage_id = cov.coverage_id" in sql
     assert "fnol_id = ?" in sql
-    assert '"car_insurance_claims".fnol' in sql
+    assert '"iceberg-base"."car_insurance_claims".fnol' in sql
     assert params == ["88"] or params == [88]
 
 
@@ -254,6 +264,29 @@ def test_pack_catalog_handlers_are_registered():
                 if "handler" in spec:
                     assert spec["handler"] in allowed
                 assert "fixture" not in spec
+
+
+def test_prepare_sql_accepts_iceberg_base_catalog(monkeypatch):
+    monkeypatch.setenv("TRINO_CATALOG", "iceberg-base")
+    sql, params = prepare_sql(
+        'SELECT 1 FROM "{catalog}"."{schema}".fnol WHERE fnol_id = ${fnol_id}',
+        {"database": "car_insurance_claims", "fnol_id": "88"},
+    )
+    assert '"iceberg-base"."car_insurance_claims".fnol' in sql
+    assert params == ["88"]
+
+
+def test_prepare_sql_rejects_hyphen_space_semicolon_and_quote_in_schema():
+    statement = 'SELECT 1 FROM "{catalog}"."{schema}".claim'
+    for bad in ("car-insurance", "bad name", "a;b", 'a"b'):
+        with pytest.raises(ValueError, match="invalid database"):
+            prepare_sql(statement, {"database": bad})
+
+
+def test_table_identifier_rejects_hyphen_space_semicolon_and_quote():
+    assert _IDENT.match("claim")
+    for bad in ("bad-table", "bad name", "a;b", 'a"b'):
+        assert not _IDENT.match(bad)
 
 
 def test_render_sql_rejects_a_second_statement():

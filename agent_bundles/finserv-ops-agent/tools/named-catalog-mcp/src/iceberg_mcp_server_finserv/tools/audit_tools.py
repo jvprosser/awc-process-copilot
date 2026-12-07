@@ -7,7 +7,7 @@ import os
 import re
 from typing import Any
 
-from iceberg_mcp_server_finserv.tools.sql import sql_quote, validate_ident
+from iceberg_mcp_server_finserv.tools.sql import qualify, sql_quote, validate_ident
 
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 
@@ -66,7 +66,7 @@ def insert_audit_event_sql(database: str, event: dict[str, Any]) -> str:
         _json_field(event.get("reason_probe_ids")),
         _json_field(event.get("payload_json"), fallback=event),
     ]
-    return f"INSERT INTO {db}.agent_run_audit ({', '.join(cols)}) VALUES ({', '.join(values)})"
+    return f"INSERT INTO {qualify(db)}.agent_run_audit ({', '.join(cols)}) VALUES ({', '.join(values)})"
 
 
 def insert_audit_evidence_sql(database: str, evidence: dict[str, Any]) -> str:
@@ -94,7 +94,7 @@ def insert_audit_evidence_sql(database: str, evidence: dict[str, Any]) -> str:
         sql_quote(evidence.get("content_uri")),
     ]
     return (
-        f"INSERT INTO {db}.agent_run_evidence ({', '.join(cols)}) "
+        f"INSERT INTO {qualify(db)}.agent_run_evidence ({', '.join(cols)}) "
         f"VALUES ({', '.join(values)})"
     )
 
@@ -220,7 +220,7 @@ def abandon_agent_audit_run(
     q_rid = sql_quote(rid)
     results = {}
     for table in ("agent_run_audit", "agent_run_evidence"):
-        statement = f"DELETE FROM {db}.{table} WHERE run_id = {q_rid}"
+        statement = f"DELETE FROM {qualify(db)}.{table} WHERE run_id = {q_rid}"
         results[table] = execute_dml(statement)
 
     errors = {

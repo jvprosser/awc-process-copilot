@@ -10,7 +10,7 @@ from iceberg_mcp_server_claims.tools import claim_sql, claim_tools
 def test_claim_spine_sql_contains_claim_id_and_db():
     sql = claim_sql.claim_spine_sql(401, "car_insurance_claims")
     assert "claim_id = 401" in sql
-    assert "car_insurance_claims.claim" in sql
+    assert '"iceberg-base"."car_insurance_claims".claim' in sql
     assert "policy_covers_vehicle" in sql
 
 
@@ -99,6 +99,14 @@ def test_get_claim_routing_signals_shapes_payload():
             return [{"claim_payment_id": 31}]
         if sql.strip().startswith("SELECT claim_recovery_id"):
             return []
+        if "entry_checkpoint_response" in sql:
+            return []
+        if "payment_category_code = 'LOSS'" in sql and "SUM" in sql:
+            return [{"paid_loss_amount": 400}]
+        if "policy_coverage pc" in sql:
+            return [{"deductible_amount": 500}]
+        if "determination_status_code = 'FINAL'" in sql:
+            return [{"adverse_fault_percent": 80, "fault_basis_code": "POLICE"}]
         if "was_cited_indicator" in sql:
             return [
                 {
@@ -146,6 +154,12 @@ def test_get_claim_routing_signals_shapes_payload():
     assert payload["payment_ids"] == [31]
     assert payload["offers"][0]["offer_status_code"] == "EXTENDED"
     assert payload["insured_operators"][0]["on_policy"] is True
+    assert payload["signals"]["checkpoints"] == {}
+    assert payload["signals"]["paid_loss_amount"] == 400
+    assert payload["signals"]["deductible_amount"] == 500
+    assert payload["signals"]["adverse_fault_percent"] == 80
+    assert payload["signals"]["fault_basis_code"] == "POLICE"
+    assert payload["signals"]["net_recoverable_amount"] == 720
 
 
 def test_invalid_database_rejected():

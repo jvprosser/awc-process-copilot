@@ -146,3 +146,14 @@ writes:
     - database
     summary: Set claim_status_code DENIED
     handler: deny_claim
+  record_checkpoint_input:
+    required:
+    - run_id
+    - entry_id
+    - checkpoint_key
+    - response_value
+    optional:
+    - database
+    - response_notes
+    summary: Store one HITL checkpoint answer
+    handler: record_checkpoint_input

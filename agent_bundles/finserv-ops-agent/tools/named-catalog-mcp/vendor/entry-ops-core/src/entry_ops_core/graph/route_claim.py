@@ -7,6 +7,7 @@ from typing import Any
 
 import yaml
 
+from entry_ops_core.checkpoints import seed_checkpoints
 from entry_ops_core.graph.cel_rules import eval_cel
 from entry_ops_core.graph.yaml_rules import eval_match, get_path
 from entry_ops_core.paths import default_playbook_path
@@ -25,6 +26,7 @@ def route_claim(
     if not isinstance(case, dict):
         raise TypeError("route_claim expects a case JSON dict")
     playbook = _load_playbook(playbook_path)
+    seed_checkpoints(case, playbook)
     if playbook.get("exception_probes"):
         return _route_with_exceptions(case, claim_id, playbook)
     priorities = list(playbook.get("priorities") or [])
@@ -47,6 +49,7 @@ def route_claim(
                 remaining=priorities[idx + 1 :],
                 terminal=bool(action.get("terminal")),
                 playbook_version=_playbook_version(playbook),
+                case=case,
             )
 
     default = playbook.get("default_action", {})
@@ -58,6 +61,7 @@ def route_claim(
         terminal=bool(default.get("terminal", True)),
         playbook_version=_playbook_version(playbook),
         reason_text=_default_disposition_reason(case),
+        case=case,
     )
 
 
@@ -106,6 +110,7 @@ def _route_with_exceptions(
             remaining=priorities[idx + 1 :],
             terminal=bool(action.get("terminal")),
             playbook_version=version,
+            case=case,
         )
 
     default = playbook.get("default_action", {})
@@ -128,6 +133,7 @@ def _route_with_exceptions(
         terminal=bool(default.get("terminal", True)),
         playbook_version=version,
         reason_text=_default_disposition_reason(case),
+        case=case,
     )
 
 
@@ -173,6 +179,7 @@ def _exception_decision(
         remaining=remaining,
         terminal=bool(review.get("terminal", True)),
         playbook_version=playbook_version,
+        case=case,
     )
     decision["exceptions"] = found
     disposition = {
@@ -347,6 +354,14 @@ def _trace_entry(
     return entry
 
 
+def _checkpoint_context(action: dict[str, Any], case: dict[str, Any] | None) -> dict[str, Any] | None:
+    fields = action.get("checkpoint_context_fields")
+    if not fields:
+        return None
+    source = case or {}
+    return {str(name): source.get(str(name)) for name in fields}
+
+
 def _optional_str(action: dict[str, Any], *keys: str) -> str | None:
     for key in keys:
         value = action.get(key)
@@ -364,6 +379,7 @@ def _decision(
     terminal: bool,
     playbook_version: str | None = None,
     reason_text: str | None = None,
+    case: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     step = action.get("step")
     assigned = next((p for p in probe_trace if p.get("status") == "assigned"), None)
@@ -402,6 +418,10 @@ def _decision(
         "allowed_tools": list(action.get("tools") or []),
         "letter_on_request": letter_on_request,
         "letter_note": letter_note,
+        "checkpoint_key": _optional_str(action, "checkpoint_key"),
+        "checkpoint_prompt": _optional_str(action, "checkpoint_prompt"),
+        "allowed_values": list(action.get("allowed_values") or []) or None,
+        "checkpoint_context": _checkpoint_context(action, case),
         "terminal": terminal,
         "reason_probe_ids": [p["probe_id"] for p in probe_trace],
         "probe_trace": probe_trace,

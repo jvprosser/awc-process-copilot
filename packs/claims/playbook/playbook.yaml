@@ -23,6 +23,8 @@ priorities:
 - R2.5
 - R3.2
 - R3.4
+- R4.1a
+- R4.1b
 - R4.1
 - R4.3
 - R1.3
@@ -168,6 +170,20 @@ probes:
     when_true: Offer is accepted and no loss payment is on file
     when_false: No accepted offer waiting on a loss payment
     cel: has_accepted_offer == true && has_loss_payment == false
+  R4.1a:
+    form: ASK
+    title: Subrogation waiver decision
+    when_true: Net recoverable amount is under 1000 and no waiver decision is on file
+    when_false: Waiver decision is not required
+    cel: subrogation_indicator == true && has_subrogation_case == false && net_recoverable_amount
+      < 1000 && checkpoints.subro_waiver_approved == ""
+  R4.1b:
+    form: ASK
+    title: Subrogation waived
+    when_true: Adjuster waived subrogation
+    when_false: Subrogation was not waived
+    cel: subrogation_indicator == true && has_subrogation_case == false && checkpoints.subro_waiver_approved
+      == "WAIVE"
   R4.1:
     form: ASK
     title: Subrogation case opened
@@ -380,13 +396,12 @@ actions:
     lane: PD
     write: create_pd_task
     task_type_code: REQUEST_POLICE_REPORT
-    letter_on_request: true
-    letter_note: A police-report request letter for the incident report number is
-      recommended. It will not be drafted unless you ask.
+    letter_on_request: false
+    letter_note: The police-report request for the incident report number is written
+      on this step. It is not sent.
     tools:
     - get_pd_view
     - create_pd_task
-    - save_claim_letter
   R2.2:
   - when: ASK_TRUE
     step: DetermineFault
@@ -423,6 +438,35 @@ actions:
     lane: GENERAL
     write: write_audit_event
     tools:
+    - write_audit_event
+  R4.1a:
+  - when: ASK_TRUE
+    step: RequestSubroDecision
+    agent: HumanReviewAgent
+    lane: PD
+    terminal: true
+    checkpoint_key: subro_waiver_approved
+    checkpoint_prompt: Net recoverable amount is under $1,000. Review the figures above
+      and choose whether to pursue subrogation (PURSUE) or waive it (WAIVE).
+    allowed_values:
+    - PURSUE
+    - WAIVE
+    checkpoint_context_fields:
+    - loss_date
+    - paid_loss_amount
+    - deductible_amount
+    - adverse_fault_percent
+    - fault_basis_code
+    - net_recoverable_amount
+  R4.1b:
+  - when: ASK_TRUE
+    step: WaiveSubrogation
+    agent: SubrogationAgent
+    coworker: Subrogation Agent
+    lane: PD
+    write: write_audit_event
+    tools:
+    - get_subrogation_view
     - write_audit_event
   R4.1:
   - when: ASK_TRUE

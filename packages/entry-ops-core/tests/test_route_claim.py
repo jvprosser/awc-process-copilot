@@ -60,6 +60,8 @@ def _signals_ready_for_subro() -> dict:
         "police_report_id": 5301,
         "has_fault_determination": True,
         "fault_determination_id": 5401,
+        "paid_loss_amount": 2000,
+        "adverse_fault_percent": 100,
     }
 
 
@@ -79,6 +81,41 @@ def test_route_subrogation_gap():
     assert decision["write"] == "write_audit_event"
     assert decision["task_type_code"] is None
     assert decision["terminal"] is False
+
+
+def test_route_subro_waiver_gate_asks_then_waives_or_opens():
+    low = _signals_ready_for_subro()
+    low["paid_loss_amount"] = 400
+    low["deductible_amount"] = 100
+    low["adverse_fault_percent"] = 100
+    case = build_claim_graph(401, spine=_spine_401(), signals=low)
+    decision = route_claim(case, 401)
+    assert decision["next_step"] == "RequestSubroDecision"
+    assert decision["coworker"] is None
+    assert decision["checkpoint_key"] == "subro_waiver_approved"
+    assert decision["allowed_values"] == ["PURSUE", "WAIVE"]
+    assert "under $1,000" in (decision["checkpoint_prompt"] or "")
+    context = decision["checkpoint_context"]
+    assert context["paid_loss_amount"] == 400
+    assert context["deductible_amount"] == 100
+    assert context["net_recoverable_amount"] == 500
+    assert "loss_date" in context
+    assert "fault_basis_code" in context
+    assert "R4.1a" in decision["reason_probe_ids"]
+    assert decision["reason_probe_ids"][-1] == "R4.1a"
+
+    waived = dict(low)
+    waived["checkpoints"] = {"subro_waiver_approved": "WAIVE"}
+    waived_case = build_claim_graph(401, spine=_spine_401(), signals=waived)
+    waived_decision = route_claim(waived_case, 401)
+    assert waived_decision["next_step"] == "WaiveSubrogation"
+    assert waived_decision["coworker"] == "Subrogation Agent"
+
+    pursue = dict(low)
+    pursue["checkpoints"] = {"subro_waiver_approved": "PURSUE"}
+    pursue_case = build_claim_graph(401, spine=_spine_401(), signals=pursue)
+    pursue_decision = route_claim(pursue_case, 401)
+    assert pursue_decision["next_step"] == "OpenSubrogationCase"
 
 
 def test_route_litigation():
@@ -374,9 +411,9 @@ def test_route_missing_police_report():
     assert decision["task_type_code"] == "REQUEST_POLICE_REPORT"
     assert "get_pd_view" in decision["allowed_tools"]
     assert "create_pd_task" in decision["allowed_tools"]
-    assert "save_claim_letter" in decision["allowed_tools"]
-    assert decision["letter_on_request"] is True
-    assert "police-report request letter" in (decision["letter_note"] or "")
+    assert "save_claim_letter" not in decision["allowed_tools"]
+    assert decision["letter_on_request"] is False
+    assert "written on this step" in (decision["letter_note"] or "")
     assert decision["routing_reason"] == "No police report on file → RequestPoliceReport."
     assert decision["checks"][-1]["probe_id"] == "R2.1"
     assert decision["checks"][-1]["status"] == "assigned"
@@ -384,7 +421,8 @@ def test_route_missing_police_report():
     assert decision["later_checks_not_run"] is True
     summary = decision["routing_summary"]
     assert "Why this routing: No police report on file → RequestPoliceReport." in summary
-    assert "will not be drafted unless you ask" in summary
+    assert "written on this step" in summary
+    assert "will not be drafted unless you ask" not in summary
     assert "assigned this work" in summary
     assert "R2.1" not in summary
 

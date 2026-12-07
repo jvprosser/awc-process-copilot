@@ -1,0 +1,520 @@
+# Claims playbook (R0.1–R6.3). First match wins. Triangle builder. No coworker means Final Answer.
+version: 1
+schema_relpath: ontology/claims.json
+expr: cel
+priorities:
+- R0.1
+- R0.4
+- R1.1
+- R1.1d
+- R5.2
+- R6.1
+- R6.2
+- R6.3
+- R1.2a
+- R1.2b
+- R1.2
+- R5.1
+- R2.3
+- R2.0
+- R2.0b
+- R2.1
+- R2.2
+- R2.5
+- R3.2
+- R3.4
+- R4.1a
+- R4.1b
+- R4.1
+- R4.3
+- R1.3
+- R1.4
+probes:
+  R0.1:
+    form: ASK
+    title: Claim exists in the case file
+    when_true: Claim is present in the case file
+    when_false: Claim is missing from the case file
+    cel: claim_exists == true
+  R0.4:
+    form: ASK
+    title: Policy, vehicle, and coverage triangle
+    when_true: Policy, vehicle, and coverage triangle is complete
+    when_false: Policy, vehicle, or coverage triangle is incomplete
+    cel: triangle == true
+  R1.1:
+    form: ASK
+    title: Claim closed
+    when_true: Claim is closed
+    when_false: Claim is not closed
+    cel: claim_status_code == "CLOSED"
+  R1.1d:
+    form: ASK
+    title: Claim denied
+    when_true: Claim is denied
+    when_false: Claim is not denied
+    cel: claim_status_code == "DENIED"
+  R5.2:
+    form: ASK
+    title: Insured operator cited
+    when_true: Insured operator was cited
+    when_false: Insured operator was not cited
+    cel: insured_operators.exists(d, d.was_cited_indicator == true)
+  R6.1:
+    form: ASK
+    title: Unlawful operation exclusion
+    when_true: Insured operator has an unlawful-operation exclusion
+    when_false: No unlawful-operation exclusion
+    cel: insured_operators.exists(d, d.impairment_suspected_indicator == true || d.license_status_code
+      == "SUSPENDED" || d.license_status_code == "REVOKED" || d.license_status_code
+      == "UNLICENSED")
+  R6.2:
+    form: ASK
+    title: Excluded or unlisted operator
+    when_true: Insured operator is excluded or unlisted
+    when_false: Insured operator is listed and not excluded
+    cel: insured_operators.exists(d, d.is_excluded_driver == true || d.on_policy ==
+      false)
+  R6.3:
+    form: ASK
+    title: Policy in force on loss date
+    when_true: Policy was not in force on the loss date
+    when_false: Policy was in force on the loss date
+    cel: policy_status_code == "LAPSED" || policy_status_code == "CANCELLED" || policy_status_code
+      == "EXPIRED" || (size(effective_date) > 0 && size(loss_date) > 0 && loss_date
+      < effective_date) || (size(expiration_date) > 0 && size(loss_date) > 0 && loss_date
+      > expiration_date) || (size(cancellation_date) > 0 && size(loss_date) > 0 &&
+      cancellation_date <= loss_date)
+  R1.2a:
+    form: ASK
+    title: Litigation file complete
+    when_true: Litigated claim is missing docket or counsel
+    when_false: Litigation file is not missing docket or counsel
+    cel: (litigation_indicator == true || has_litigation_case == true) && (size(docket_number)
+      == 0 || (size(defense_counsel_party_id) == 0 && size(plaintiff_counsel_party_id)
+      == 0))
+  R1.2b:
+    form: ASK
+    title: Discovery aging
+    when_true: Discovery has been open more than 90 days
+    when_false: Discovery is not aging
+    cel: (litigation_indicator == true || has_litigation_case == true) && litigation_status_code
+      == "IN_DISCOVERY" && size(closed_date) == 0 && size(filed_date) > 0 && timestamp(filed_date
+      + "T00:00:00Z") + duration("2160h") < timestamp(eval_date + "T00:00:00Z")
+  R1.2:
+    form: ASK
+    title: Remaining litigation
+    when_true: Claim is in litigation
+    when_false: Claim is not in remaining litigation
+    cel: litigation_indicator == true || has_litigation_case == true
+  R1.3:
+    form: ASK
+    title: Bodily injury or BI liability
+    when_true: Injury or BI liability coverage is present
+    when_false: No injury or BI liability coverage
+    cel: has_injury == true || coverage_type_codes.exists(c, c == "BI_LIABILITY")
+  R1.4:
+    form: ASK
+    title: Collision or comprehensive coverage
+    when_true: Collision or comprehensive coverage is present
+    when_false: No collision or comprehensive coverage
+    cel: coverage_type_codes.exists(c, c == "COLLISION" || c == "COMPREHENSIVE")
+  R2.0:
+    form: ASK
+    title: Police incident report number not requested
+    when_true: Policyholder has not provided an incident report number and no SMS
+      has been sent
+    when_false: Incident report number is on file or an SMS was already sent
+    cel: has_police_report == false && size(incident_report_number) == 0 && has_collect_incident_sms
+      == false
+  R2.0b:
+    form: ASK
+    title: Waiting for incident report number after SMS
+    when_true: An SMS requesting the incident report number was already sent
+    when_false: Not waiting on an incident-report SMS
+    cel: has_police_report == false && size(incident_report_number) == 0 && has_collect_incident_sms
+      == true
+  R2.1:
+    form: ASK
+    title: Police report on file
+    when_true: No police report on file
+    when_false: Police report is on file
+    cel: has_police_report == false
+  R2.2:
+    form: ASK
+    title: Fault determination on file
+    when_true: No fault determination on file
+    when_false: Fault determination is on file
+    cel: has_fault_determination == false
+  R2.3:
+    form: ASK
+    title: Adjuster assigned
+    when_true: No adjuster is assigned
+    when_false: An adjuster is assigned
+    cel: has_adjuster == false
+  R2.5:
+    form: ASK
+    title: Injury details for BI liability
+    when_true: BI liability coverage with no injury details
+    when_false: Injury details are not missing for BI liability
+    cel: coverage_type_codes.exists(c, c == "BI_LIABILITY") && has_injury == false
+  R3.2:
+    form: ASK
+    title: Open settlement offer
+    when_true: An extended settlement offer is still open
+    when_false: No extended settlement offer is open
+    cel: has_extended_offer == true
+  R3.4:
+    form: ASK
+    title: Payment after accepted offer
+    when_true: Offer is accepted and no loss payment is on file
+    when_false: No accepted offer waiting on a loss payment
+    cel: has_accepted_offer == true && has_loss_payment == false
+  R4.1a:
+    form: ASK
+    title: Subrogation waiver decision
+    when_true: Net recoverable amount is under 1000 and no waiver decision is on file
+    when_false: Waiver decision is not required
+    cel: subrogation_indicator == true && has_subrogation_case == false && net_recoverable_amount
+      < 1000 && checkpoints.subro_waiver_approved == ""
+  R4.1b:
+    form: ASK
+    title: Subrogation waived
+    when_true: Adjuster waived subrogation
+    when_false: Subrogation was not waived
+    cel: subrogation_indicator == true && has_subrogation_case == false && checkpoints.subro_waiver_approved
+      == "WAIVE"
+  R4.1:
+    form: ASK
+    title: Subrogation case opened
+    when_true: Subrogation is indicated and no case is open
+    when_false: Subrogation case is not missing
+    cel: subrogation_indicator == true && has_subrogation_case == false
+  R4.3:
+    form: ASK
+    title: Subrogation recovery
+    when_true: Open subrogation case with no recovery
+    when_false: No open subrogation case waiting on recovery
+    cel: has_subrogation_case == true && subrogation_status_code in ["OPEN", "NEGOTIATING",
+      "DEMANDED"] && has_recovery == false
+  R5.1:
+    form: ASK
+    title: SIU or fraud review
+    when_true: SIU or fraud is suspected
+    when_false: SIU or fraud is not suspected
+    cel: has_siu_suspected == true
+actions:
+  R0.1:
+  - when: ASK_FALSE
+    step: FixDataQuality
+    agent: DataQualityAgent
+    lane: DATA_QUALITY
+    write: write_audit_event
+    tools:
+    - build_claim_graph
+    - validate_claim_graph
+    - write_audit_event
+  R0.4:
+  - when: ASK_FALSE
+    step: FixDataQuality
+    agent: DataQualityAgent
+    lane: DATA_QUALITY
+    write: write_audit_event
+    tools:
+    - build_claim_graph
+    - validate_claim_graph
+    - write_audit_event
+  R1.1:
+  - when: ASK_TRUE
+    step: CloseoutAudit
+    agent: CloseoutAgent
+    coworker: Closeout Agent
+    lane: CLOSEOUT
+    write: write_audit_event
+    tools:
+    - write_audit_event
+    - promote_audit_run
+    terminal: true
+  R1.1d:
+  - when: ASK_TRUE
+    step: DenyAudit
+    agent: DenyAgent
+    coworker: Deny Agent
+    lane: DENY
+    write: write_audit_event
+    letter_on_request: true
+    letter_note: A denial letter is recommended. It will not be drafted unless you
+      ask.
+    tools:
+    - get_deny_view
+    - write_audit_event
+    - promote_audit_run
+    - save_claim_letter
+    terminal: true
+  R5.2:
+  - when: ASK_TRUE
+    step: HumanCitationReview
+    agent: HumanReviewAgent
+    coworker: Human Review Agent
+    lane: GENERAL
+    write: write_audit_event
+    tools:
+    - get_deny_view
+    - write_audit_event
+    terminal: true
+  R6.1:
+  - when: ASK_TRUE
+    step: DenyUnlawfulOperation
+    agent: DenyAgent
+    coworker: Deny Agent
+    lane: DENY
+    write: deny_claim
+    letter_on_request: true
+    letter_note: A denial letter is recommended. It will not be drafted unless you
+      ask.
+    tools:
+    - get_deny_view
+    - deny_claim
+    - save_claim_letter
+    terminal: true
+  R6.2:
+  - when: ASK_TRUE
+    step: DenyExcludedDriver
+    agent: DenyAgent
+    coworker: Deny Agent
+    lane: DENY
+    write: deny_claim
+    letter_on_request: true
+    letter_note: A denial letter is recommended. It will not be drafted unless you
+      ask.
+    tools:
+    - get_deny_view
+    - deny_claim
+    - save_claim_letter
+    terminal: true
+  R6.3:
+  - when: ASK_TRUE
+    step: DenyLapsedPolicy
+    agent: DenyAgent
+    coworker: Deny Agent
+    lane: DENY
+    write: deny_claim
+    letter_on_request: true
+    letter_note: A denial letter is recommended. It will not be drafted unless you
+      ask.
+    tools:
+    - get_deny_view
+    - deny_claim
+    - save_claim_letter
+    terminal: true
+  R1.2a:
+  - when: ASK_TRUE
+    step: CompleteLitigationFile
+    agent: LitigationAgent
+    coworker: Litigation Agent
+    lane: LITIGATION
+    write: create_litigation_task
+    task_type_code: COMPLETE_FILE
+    tools:
+    - get_litigation_view
+    - create_litigation_task
+  R1.2b:
+  - when: ASK_TRUE
+    step: EscalateDiscovery
+    agent: LitigationAgent
+    coworker: Litigation Agent
+    lane: LITIGATION
+    write: create_litigation_task
+    task_type_code: ESCALATE_DISCOVERY
+    tools:
+    - get_litigation_view
+    - create_litigation_task
+  R1.2:
+  - when: ASK_TRUE
+    step: LitigationSupport
+    agent: LitigationAgent
+    coworker: Litigation Agent
+    lane: LITIGATION
+    write: write_audit_event
+    letter_on_request: true
+    letter_note: A litigation hold/status letter is recommended. It will not be drafted
+      unless you ask.
+    tools:
+    - get_litigation_view
+    - write_audit_event
+    - save_claim_letter
+  R5.1:
+  - when: ASK_TRUE
+    step: SiuInvestigation
+    agent: SiuAgent
+    lane: SIU
+    write: write_audit_event
+    tools:
+    - write_audit_event
+  R2.3:
+  - when: ASK_TRUE
+    step: AssignAdjuster
+    agent: DataQualityAgent
+    lane: DATA_QUALITY
+    write: write_audit_event
+    tools:
+    - build_claim_graph
+    - write_audit_event
+  R2.0:
+  - when: ASK_TRUE
+    step: CollectIncidentReportNumber
+    agent: PdClaimsAgent
+    coworker: PD Claims Agent
+    lane: PD
+    write: create_pd_task
+    task_type_code: COLLECT_INCIDENT_NUMBER
+    letter_on_request: false
+    letter_note: An SMS was sent asking the policyholder to enter the incident report
+      number in the app.
+    tools:
+    - get_pd_view
+    - create_pd_task
+    - save_claim_letter
+  R2.0b:
+  - when: ASK_TRUE
+    step: WaitForIncidentNumber
+    agent: PdClaimsAgent
+    coworker: PD Claims Agent
+    lane: PD
+    write: write_audit_event
+    letter_on_request: false
+    letter_note: An SMS requesting the incident report number was already sent. Waiting
+      on the policyholder.
+    tools:
+    - get_pd_view
+    - write_audit_event
+  R2.1:
+  - when: ASK_TRUE
+    step: RequestPoliceReport
+    agent: PdClaimsAgent
+    coworker: PD Claims Agent
+    lane: PD
+    write: create_pd_task
+    task_type_code: REQUEST_POLICE_REPORT
+    letter_on_request: false
+    letter_note: The police-report request for the incident report number is written
+      on this step. It is not sent.
+    tools:
+    - get_pd_view
+    - create_pd_task
+  R2.2:
+  - when: ASK_TRUE
+    step: DetermineFault
+    agent: PdClaimsAgent
+    coworker: PD Claims Agent
+    lane: PD
+    write: create_pd_task
+    task_type_code: DETERMINE_FAULT
+    tools:
+    - get_pd_view
+    - create_pd_task
+  R2.5:
+  - when: ASK_TRUE
+    step: CaptureInjuryDetails
+    agent: BiClaimsAgent
+    coworker: BI Claims Agent
+    lane: BI
+    write: write_audit_event
+    tools:
+    - get_bi_view
+    - write_audit_event
+  R3.2:
+  - when: ASK_TRUE
+    step: FollowUpOffer
+    agent: SettlementAgent
+    lane: GENERAL
+    write: write_audit_event
+    tools:
+    - write_audit_event
+  R3.4:
+  - when: ASK_TRUE
+    step: IssuePayment
+    agent: SettlementAgent
+    lane: GENERAL
+    write: write_audit_event
+    tools:
+    - write_audit_event
+  R4.1a:
+  - when: ASK_TRUE
+    step: RequestSubroDecision
+    agent: HumanReviewAgent
+    lane: PD
+    terminal: true
+    checkpoint_key: subro_waiver_approved
+    checkpoint_prompt: Net recoverable amount is under $1,000. Review the figures above
+      and choose whether to pursue subrogation (PURSUE) or waive it (WAIVE).
+    allowed_values:
+    - PURSUE
+    - WAIVE
+    checkpoint_context_fields:
+    - loss_date
+    - paid_loss_amount
+    - deductible_amount
+    - adverse_fault_percent
+    - fault_basis_code
+    - net_recoverable_amount
+  R4.1b:
+  - when: ASK_TRUE
+    step: WaiveSubrogation
+    agent: SubrogationAgent
+    coworker: Subrogation Agent
+    lane: PD
+    write: write_audit_event
+    tools:
+    - get_subrogation_view
+    - write_audit_event
+  R4.1:
+  - when: ASK_TRUE
+    step: OpenSubrogationCase
+    agent: SubrogationAgent
+    coworker: Subrogation Agent
+    lane: PD
+    write: write_audit_event
+    tools:
+    - get_subrogation_view
+    - write_audit_event
+  R4.3:
+  - when: ASK_TRUE
+    step: PursueSubrogationRecovery
+    agent: SubrogationAgent
+    coworker: Subrogation Agent
+    lane: PD
+    write: write_audit_event
+    tools:
+    - get_subrogation_view
+    - write_audit_event
+  R1.3:
+  - when: ASK_TRUE
+    step: BiClaimsReview
+    agent: BiClaimsAgent
+    coworker: BI Claims Agent
+    lane: BI
+    write: write_audit_event
+    tools:
+    - get_bi_view
+    - write_audit_event
+  R1.4:
+  - when: ASK_TRUE
+    step: PdClaimsReview
+    agent: PdClaimsAgent
+    coworker: PD Claims Agent
+    lane: PD
+    write: create_pd_task
+    task_type_code: PD_REVIEW
+    tools:
+    - get_pd_view
+    - create_pd_task
+default_action:
+  title: No earlier check assigned work
+  step: HumanReviewOrWait
+  agent: HumanReviewAgent
+  lane: GENERAL
+  write: write_audit_event
+  tools:
+  - write_audit_event
+  terminal: true

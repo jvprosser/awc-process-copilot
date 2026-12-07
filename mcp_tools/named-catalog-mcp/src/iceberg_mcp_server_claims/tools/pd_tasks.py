@@ -12,7 +12,7 @@ from iceberg_mcp_server_claims.tools.audit_tools import (
     insert_audit_event_sql,
     validate_run_id,
 )
-from iceberg_mcp_server_claims.tools.claim_sql import sql_quote, validate_ident
+from iceberg_mcp_server_claims.tools.claim_sql import qualify, sql_quote, validate_ident
 
 QueryFn = Callable[[str], list[dict[str, Any]]]
 DmlFn = Callable[[str], str]
@@ -31,10 +31,6 @@ _TASK_TO_STEP = {
     "DETERMINE_FAULT": "DetermineFault",
     "PD_REVIEW": "PdClaimsReview",
 }
-_SMS_BODY = (
-    "Please open the claims app and enter the police incident report number "
-    "so we can process the claim."
-)
 _SMS_PURPOSE = "COLLECT_INCIDENT_REPORT_NUMBER"
 
 
@@ -56,8 +52,8 @@ def insured_phone_sql(database: str, claim_id: int) -> str:
     db = validate_ident(database, "database")
     return f"""
 SELECT pe.phone_number
-FROM {db}.claim_party_role cpr
-INNER JOIN {db}.person pe ON pe.party_id = cpr.party_id
+FROM {qualify(db)}.claim_party_role cpr
+INNER JOIN {qualify(db)}.person pe ON pe.party_id = cpr.party_id
 WHERE cpr.claim_id = {int(claim_id)}
   AND cpr.role_type_code = 'INSURED'
   AND cpr.is_current_assignment = TRUE
@@ -69,7 +65,7 @@ def intake_incident_number_sql(database: str, claim_id: int) -> str:
     db = validate_ident(database, "database")
     return f"""
 SELECT incident_report_number
-FROM {db}.claim_police_intake
+FROM {qualify(db)}.claim_police_intake
 WHERE claim_id = {int(claim_id)}
   AND incident_report_number IS NOT NULL
   AND TRIM(incident_report_number) <> ''
@@ -82,7 +78,7 @@ def existing_collect_sms_sql(database: str, claim_id: int) -> str:
     db = validate_ident(database, "database")
     return f"""
 SELECT message_id, to_phone, body_text, run_id
-FROM {db}.claim_outbound_message
+FROM {qualify(db)}.claim_outbound_message
 WHERE claim_id = {int(claim_id)}
   AND purpose_code = '{_SMS_PURPOSE}'
 ORDER BY created_at DESC
@@ -99,7 +95,7 @@ def insert_pd_task_sql(database: str, row: dict[str, Any]) -> str:
     incident = row.get("incident_report_number")
     incident_sql = "NULL" if incident in (None, "") else sql_quote(str(incident).strip())
     return (
-        f"INSERT INTO {db}.pd_task ("
+        f"INSERT INTO {qualify(db)}.pd_task ("
         "pd_task_id, claim_id, loss_event_id, task_type_code, "
         "task_status_code, due_date, incident_report_number, run_id, created_at"
         ") VALUES ("
@@ -113,7 +109,7 @@ def insert_pd_task_sql(database: str, row: dict[str, Any]) -> str:
 def insert_outbound_message_sql(database: str, row: dict[str, Any]) -> str:
     db = validate_ident(database, "database")
     return (
-        f"INSERT INTO {db}.claim_outbound_message ("
+        f"INSERT INTO {qualify(db)}.claim_outbound_message ("
         "message_id, claim_id, channel_code, to_phone, body_text, "
         "purpose_code, run_id, created_at"
         ") VALUES ("
@@ -124,6 +120,37 @@ def insert_outbound_message_sql(database: str, row: dict[str, Any]) -> str:
         "CURRENT_TIMESTAMP"
         ")"
     )
+
+
+def _collect_sms_body() -> str:
+    from entry_ops_core.claim_templates import render_claim_message
+
+    text = render_claim_message("collect_incident_sms")
+    if not isinstance(text, str) or not text:
+        raise ValueError("collect_incident_sms template is empty")
+    if "CLM-" in text:
+        raise ValueError("collect_incident_sms must not include a claim number")
+    return text
+
+
+def _police_letter(incident: str) -> tuple[str, str, str]:
+    from entry_ops_core.claim_templates import render_claim_message
+
+    rendered = render_claim_message(
+        "police_report_request",
+        {"incident_report_number": incident},
+    )
+    if not isinstance(rendered, dict):
+        raise ValueError("police_report_request template must be a subject and body")
+    subject = str(rendered.get("subject") or "").strip()
+    body = str(rendered.get("body") or "").strip()
+    if not subject or not body:
+        raise ValueError("police_report_request template is missing subject or body")
+    if incident not in subject or incident not in body:
+        raise ValueError("police-report letter must include the incident report number")
+    if "CLM-" in subject or "CLM-" in body:
+        raise ValueError("police-report letter must not use a CLM number")
+    return subject, body, f"Subject: {subject}\n\n{body}"
 
 
 def _need_query(query_rows: QueryFn | None) -> QueryFn:
@@ -172,9 +199,20 @@ def create_pd_task(
     cid = int(claim_id)
     incident = None
     sms_body = None
+    sms_template = None
     to_phone = None
     sms_written = False
     sms_already_sent = False
+    letter_subject = None
+    letter_body = None
+    letter_content = None
+    letter_path = None
+
+    if task_type == "COLLECT_INCIDENT_NUMBER":
+        try:
+            sms_template = _collect_sms_body()
+        except (OSError, ValueError) as exc:
+            return json.dumps({"error": str(exc), "run_id": rid, "database": db})
 
     if task_type == "REQUEST_POLICE_REPORT":
         qr = _need_query(query_rows)
@@ -185,6 +223,11 @@ def create_pd_task(
         incident = (intake_rows[0].get("incident_report_number") if intake_rows else None)
         if isinstance(incident, str):
             incident = incident.strip() or None
+        if incident:
+            try:
+                letter_subject, letter_body, letter_content = _police_letter(incident)
+            except (OSError, ValueError) as exc:
+                return json.dumps({"error": str(exc), "run_id": rid, "database": db})
 
     row = {
         "pd_task_id": _task_id(rid, str(claim_id), task_type),
@@ -210,7 +253,7 @@ def create_pd_task(
             return json.dumps({"error": str(exc), "run_id": rid, "database": db})
         if existing:
             sms_already_sent = True
-            sms_body = existing[0].get("body_text") or _SMS_BODY
+            sms_body = existing[0].get("body_text") or sms_template
             to_phone = existing[0].get("to_phone")
         else:
             try:
@@ -218,7 +261,7 @@ def create_pd_task(
             except Exception as exc:
                 return json.dumps({"error": str(exc), "run_id": rid, "database": db})
             to_phone = phone_rows[0].get("phone_number") if phone_rows else None
-            sms_body = _SMS_BODY
+            sms_body = sms_template
             msg = {
                 "message_id": _message_id(rid, str(claim_id), _SMS_PURPOSE),
                 "claim_id": cid,
@@ -244,6 +287,31 @@ def create_pd_task(
                 )
             sms_written = True
 
+    if letter_content:
+        from entry_ops_core.entry import save_entry_artifact
+
+        try:
+            saved = save_entry_artifact(
+                "claims",
+                cid,
+                "letter",
+                letter_content,
+                playbook_required=True,
+            )
+        except (OSError, ValueError) as exc:
+            return json.dumps(
+                {
+                    "ok": False,
+                    "error": str(exc),
+                    "run_id": rid,
+                    "database": db,
+                    "table": "pd_task",
+                    "pd_task_id": row["pd_task_id"],
+                    "letter_written": False,
+                }
+            )
+        letter_path = saved["file_path"]
+
     step = _TASK_TO_STEP[task_type]
     payload_json: dict[str, Any] = {
         "pd_task_id": row["pd_task_id"],
@@ -257,6 +325,10 @@ def create_pd_task(
         payload_json["to_phone"] = to_phone
         payload_json["sms_written"] = sms_written
         payload_json["sms_already_sent"] = sms_already_sent
+    if task_type == "REQUEST_POLICE_REPORT":
+        payload_json["letter_written"] = letter_path is not None
+        if letter_subject:
+            payload_json["letter_subject"] = letter_subject
     audit_event = {
         "run_id": rid,
         "claim_id": str(claim_id),
@@ -302,5 +374,11 @@ def create_pd_task(
         out["channel_code"] = "SMS"
         out["sms_written"] = sms_written
         out["sms_already_sent"] = sms_already_sent
+    if task_type == "REQUEST_POLICE_REPORT":
+        out["letter_written"] = letter_path is not None
+        if letter_subject:
+            out["letter_subject"] = letter_subject
+            out["letter_body"] = letter_body
+            out["letter_path"] = letter_path
     return json.dumps(out)
 

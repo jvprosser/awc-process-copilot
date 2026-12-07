@@ -234,7 +234,7 @@ Expect `WaitForIncidentNumber` / `PdClaimsAgent` (R2.0b), write `write_audit_eve
 Please process claim 401.
 ```
 
-Expect `RequestPoliceReport` / `PdClaimsAgent` (R2.1). A police-report request letter for the **incident report number** (not claim id) is recommended and will not be drafted unless you ask. Offline: `pytest tests/test_route_claim.py::test_route_missing_police_report`. Apply `pd_task` + intake DDL before the live write. Needs `claim_police_intake` present and no `police_report` row. Live PD path: [pd-path-demo.md](pd-path-demo.md).
+Expect `RequestPoliceReport` / `PdClaimsAgent` (R2.1). The police-report letter is written on this step for the **incident report number** (not claim id). Offline: `pytest tests/test_route_claim.py::test_route_missing_police_report`. Apply `pd_task` + intake DDL before the live write. Needs `claim_police_intake` present and no `police_report` row. Live PD path: [pd-path-demo.md](pd-path-demo.md).
 
 ### R2.2 ASK_TRUE — DetermineFault
 

@@ -39,14 +39,15 @@
 
 | Agent Bundle | Vendored Packs | Primary `entry_type` | Trino Schemas / Fixtures |
 | --- | --- | --- | --- |
-| **`insurance-ops-agent`** | `claims`, `fnol`, `underwriting` | `claim`, `fnol`, `submission` | `car_insurance_claims`, `underwriting` |
+| **`claims-ops-agent`** | `claims`, `fnol` | `claim`, `fnol` | `car_insurance_claims` |
+| **`underwriting-ops-agent`** | `underwriting` | `submission` | `underwriting` |
 | **`finserv-ops-agent`** | `retirement_distributions`, `retirement_rollovers` | `distribution`, `rollover` | `retirement_distributions`, `fixtures/` |
 
-* **Repo layout:** `packages/entry-ops-core/` (renamed from `ins-claims-agent`), `mcp_tools/{named-catalog-mcp,entry-runtime-mcp}/`, `packs/{claims,fnol,underwriting,retirement_distributions,retirement_rollovers}/`, `agent_bundles/{insurance-ops-agent,finserv-ops-agent}/`, `evaluations/`, and `ddl/hive_iceberg/` (unchanged; Hive/Impala owns DDL, Trino is the query path).
-* **Out of scope:** `adjuster_gui/` (still speaks `claim_id`) and deferred Atlas/Ranger ontology integration.
+* **Repo layout:** `packages/entry-ops-core/` (renamed from `ins-claims-agent`), `mcp_tools/{named-catalog-mcp,entry-runtime-mcp}/`, `packs/{claims,fnol,underwriting,retirement_distributions,retirement_rollovers}/`, `agent_bundles/{claims-ops-agent,underwriting-ops-agent,finserv-ops-agent}/`, `evaluations/`, and `ddl/trino_iceberg/` (catalog `iceberg-base`). `ddl/hive_iceberg/` stays until those Trino scripts have been applied on a cluster and the seed rows are selected back.
+* **Out of scope:** deferred Atlas/Ranger ontology integration. `adjuster_gui/` is removed.
 
 
-* **Runbooks in scope:** Update `docs/pd-path-demo.md`, `docs/deny-path-demo.md`, and `docs/fnol-path-demo.md` to Trino ANSI SQL (remove `INSERT INTO TABLE` and `INVALIDATE METADATA`).
+* **Runbooks:** `docs/pd-path-demo.md`, `docs/deny-path-demo.md`, and `docs/fnol-path-demo.md` use Trino ANSI SQL against `"iceberg-base"."car_insurance_claims"`.
 
 
 
@@ -76,11 +77,11 @@ Absorb `mcp_forks/iceberg-mcp-server-{claims,finserv,underwriting}` into `named-
 
 ### 2.2 Trino Connection, Knox JWT & SQL Safety
 
-* **Catalog vs. Schema:** `TRINO_CATALOG` sets the Iceberg catalog; schema (`car_insurance_claims`, `underwriting`, `retirement_distributions`) comes from each pack's `catalog.yaml` `database:` key.
+* **Catalog vs. Schema:** `TRINO_CATALOG` defaults to `iceberg-base`. Schema (`car_insurance_claims`, `underwriting`, `retirement_distributions`) comes from each pack's `catalog.yaml` `database:` key. Bundle `mcp.json` passes `trino_host` and `trino_catalog`.
 
 
 * **Knox SSO Token Wiring:** `manifest.json` declares `${user_config.knox_jwt}` (marked sensitive; never literal in `env`/headers) and `TRINO_JWT_AUDIENCE`, passed via `trino.auth.JWTAuthentication(token)`. Fail closed if missing/expired. *(End-user JWT replaces the single `IMPALA_*` principal, so row visibility is per-user.)*
-* **SQL Conversion & Safety:** Replace `${database}`, `${fnol_id}`, `${party_id}` and string-built `INSERT`s with validated identifiers (`^[A-Za-z_][A-Za-z0-9_]*$`) and DB-API `?` bound parameters. Drop `REFRESH`, `INVALIDATE METADATA`, and `INSERT INTO TABLE`; replace `CURRENT_TIMESTAMP()` with `CURRENT_TIMESTAMP`. Enforce one statement per `.sql` file, no semicolons, `SELECT`/`WITH`/`SHOW`/`DESCRIBE` for reads, `INSERT`/`UPDATE`/`DELETE` for writes; unknown `pack_id`/label/params fail closed. Keep `mode=table_append` and no-op `promote_audit_run`.
+* **SQL Conversion & Safety:** Catalog identifiers may include a hyphen (`^[A-Za-z_][A-Za-z0-9_-]*$`). Schema and table identifiers stay `^[A-Za-z_][A-Za-z0-9_]*$`. Pack `.sql` files use DB-API `?`. Python handlers quote `"catalog"."schema".table` and still interpolate values with `sql_quote`. Drop `REFRESH`, `INVALIDATE METADATA`, and `INSERT INTO TABLE`; replace `CURRENT_TIMESTAMP()` with `CURRENT_TIMESTAMP`. Enforce one statement per pack `.sql` file, no semicolons, `SELECT`/`WITH`/`SHOW`/`DESCRIBE` for reads, `INSERT`/`UPDATE`/`DELETE` for writes; unknown `pack_id`/label/params fail closed. Keep `mode=table_append` and no-op `promote_audit_run`.
 
 
 
@@ -114,7 +115,7 @@ Absorb `mcp_forks/iceberg-mcp-server-{claims,finserv,underwriting}` into `named-
 * **`pre_route_text`:** Preserve TF-IDF cosine over `exemplars.yaml` (`needs_llm`, `structured_intake_supersedes`, `coworker`, `next_step`, threshold/margin); structured `entry_id` always supersedes cosine.
 
 
-* **`save_entry_artifact`:** `artifact_type` is `letter` | `sms` (not `notice`). Letters write only on user request; SMS writes when `sms_written` is true.
+* **`save_entry_artifact`:** `artifact_type` is `letter` | `sms` (not `notice`). Letters write only on user request, except the police-report letter, which `create_pd_task` writes on `RequestPoliceReport`. SMS writes when `sms_written` is true.
 
 
 
@@ -124,12 +125,12 @@ Absorb `mcp_forks/iceberg-mcp-server-{claims,finserv,underwriting}` into `named-
 
 Orchestrator targets (`Intake Agent`, `Routing Agent`) are invoked directly by `AGENTS.md` and are **not** playbook `coworker:` values. Specialist sub-agents are invoked **only** when `route_entry` returns a matching `coworker`.
 
-### `insurance-ops-agent`
+### `claims-ops-agent`
 
 | Target Type | Target / Playbook `coworker` | Sub-Agent File | Pack(s) |
 | --- | --- | --- | --- |
-| Orchestrator | `Intake Agent` | `agents/intake-agent.md` | All |
-| Orchestrator | `Routing Agent` | `agents/routing-agent.md` | All (NL without ID) |
+| Orchestrator | `Intake Agent` | `agents/intake-agent.md` | `claims`, `fnol` |
+| Orchestrator | `Routing Agent` | `agents/routing-agent.md` | `claims`, `fnol` (NL without ID) |
 | Playbook `coworker` | `PD Claims Agent` | `agents/pd-claims-agent.md` | `claims` |
 | Playbook `coworker` | `BI Claims Agent` | `agents/bi-claims-agent.md` | `claims` |
 | Playbook `coworker` | `Litigation Agent` | `agents/litigation-agent.md` | `claims` |
@@ -138,12 +139,22 @@ Orchestrator targets (`Intake Agent`, `Routing Agent`) are invoked directly by `
 | Playbook `coworker` | `Deny Agent` | `agents/deny-agent.md` | `claims`, `fnol` |
 | Playbook `coworker` | `Human Review Agent` | `agents/human-review-agent.md` | `claims`, `fnol` |
 | Playbook `coworker` | `FNOL Agent` | `agents/fnol-agent.md` | `fnol` |
+| *(omitted / null)* | **None** — Final Answer route JSON | — | `F0` (`FnolAlreadyTriaged`), `DataQualityAgent`, `SiuAgent`, `SettlementAgent`, `HumanReviewOrWait`
+
+ |
+
+### `underwriting-ops-agent`
+
+| Target Type | Target / Playbook `coworker` | Sub-Agent File | Pack(s) |
+| --- | --- | --- | --- |
+| Orchestrator | `Intake Agent` | `agents/intake-agent.md` | `underwriting` |
+| Orchestrator | `Routing Agent` | `agents/routing-agent.md` | `underwriting` (NL without ID) |
 | Playbook `coworker` | `Underwriting Review Agent` | `agents/underwriting-review-agent.md` | `underwriting` |
 | Playbook `coworker` | `Underwriting Intake Specialist` | `agents/underwriting-intake-specialist.md` | `underwriting` |
 | Playbook `coworker` | `Risk Engineering Specialist` | `agents/risk-engineering-specialist.md` | `underwriting` |
 | Playbook `coworker` | `Senior Underwriter` | `agents/senior-underwriter.md` | `underwriting` |
 | Playbook `coworker` | `Rating Specialist` | `agents/rating-specialist.md` | `underwriting` |
-| *(omitted / null)* | **None** — Final Answer route JSON | — | `F0` (`FnolAlreadyTriaged`), `DataQualityAgent`, `SiuAgent`, `SettlementAgent`, `HumanReviewOrWait`
+| *(omitted / null)* | **None** — Final Answer route JSON | — | `DataQualityAgent` (`FixDataQuality`, `AssignUnderwriter`)
 
  |
 
@@ -173,5 +184,5 @@ Orchestrator targets (`Intake Agent`, `Routing Agent`) are invoked directly by `
 2. **Core Refactor (`entry-ops-core`):** Rename `claim_id` → `entry_id`/`entry_type`/`pack_id`; move `claims` to `packs/claims/`; split `packs/fnol/` with `build_fnol_case` and FNOL validation; pass all offline `pytest` invariants (Contract 5).
 3. **Trino & `named-catalog-mcp`:** Absorb `mcp_forks/*`; port `impyla` → `trino-python-client` with `${user_config.knox_jwt}`; split `run_named_query` and `run_named_write`; convert SQL files (`instr` → `strpos`/`position`, `SHOW TABLES FROM`) and demo runbooks to Trino ANSI SQL; delete `mcp_forks/` and repo-root `ontology/`, `playbook/`, `catalog/`.
 4. **`entry-runtime-mcp`:** Package consolidated `uv` MCPB (`manifest_version: "0.4"`, `ENTRY_SESSION_DIR`, inline `entry_json` override).
-5. **AWC 2.0 Agent Bundles:** Build `insurance-ops-agent` and `finserv-ops-agent` (`config.json` v1.2.0 with `egressRules` & Allow/Ask permissions, `guardrails.yaml`, `mcp.json` pointing to `tools/<name>`, `skills/*/SKILL.md`, all mapped `agents/*.md`, build script copying `packs/` into vendored tools).
+5. **AWC 2.0 Agent Bundles:** Build `claims-ops-agent`, `underwriting-ops-agent`, and `finserv-ops-agent` (`config.json` v1.2.0 with `egressRules` & Allow/Ask permissions, `guardrails.yaml`, `mcp.json` pointing to `tools/<name>`, `skills/*/SKILL.md`, all mapped `agents/*.md`, build script copying `packs/` into vendored tools).
 6. **Evaluations & Approval Gate Check:** Generate AWC 2.0 Test Set JSONs (scoped to live seeds + Trino reset hooks) and `deterministic-evaluator-v1` JSON; run in authoring playground (`Auto` mode) to verify whether `Ask` writes auto-approve in Test Set mode, then pin Baseline.

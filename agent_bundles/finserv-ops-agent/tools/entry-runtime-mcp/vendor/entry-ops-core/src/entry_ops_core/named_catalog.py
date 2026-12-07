@@ -19,6 +19,7 @@ import yaml
 from entry_ops_core.studio_io import workflow_data_dir
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_CATALOG_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 _PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _READ_PREFIXES = ("select", "with", "show", "describe")
 _WRITE_PREFIXES = ("insert", "update", "delete")
@@ -62,6 +63,7 @@ HANDLER_NAMES = frozenset(
         "close_fnol_incident_only",
         "convert_fnol_to_claim",
         "review_fnol",
+        "record_checkpoint_input",
     }
 )
 
@@ -91,11 +93,13 @@ UNDERWRITING_HANDLERS = _AUDIT_HANDLERS | frozenset(
         "write_quote_issuance",
         "write_data_enrichment_request",
         "write_referral_queue",
+        "record_checkpoint_input",
     }
 )
 
 PACKAGE_HANDLERS = {
     "claims": HANDLER_NAMES,
+    "fnol": HANDLER_NAMES,
     "finserv": FINSERV_HANDLERS,
     "underwriting": UNDERWRITING_HANDLERS,
 }
@@ -222,9 +226,9 @@ def prepare_sql(sql: str, bound: dict[str, Any], spec: dict[str, Any] | None = N
     """Trino text plus bound values. Identifiers are quoted; values become ``?``."""
     if ";" in sql:
         raise ValueError("SQL must be one statement with known placeholders only")
-    catalog_name = os.getenv("TRINO_CATALOG", "iceberg")
+    catalog_name = (os.getenv("TRINO_CATALOG") or "iceberg-base").strip()
     schema = str(bound.get("database") or "")
-    if not _IDENT.match(catalog_name):
+    if not _CATALOG_IDENT.match(catalog_name):
         raise ValueError("invalid catalog")
     if not _IDENT.match(schema):
         raise ValueError("invalid database")
@@ -333,6 +337,8 @@ def _run_handler(
     if handler_name not in PACKAGE_HANDLERS[package]:
         return _error("unknown handler", label=name, handler=handler_name, package=package)
     registry = handlers if handlers is not None else _handlers_for(package)
+    bound = dict(bound)
+    bound["pack_id"] = package
     handler = registry.get(handler_name)
     if handler is None:
         return _error("handler is not registered", label=name, handler=handler_name)
@@ -554,6 +560,7 @@ def _default_handlers() -> dict[str, Callable[[dict[str, Any]], str]]:
     from iceberg_mcp_server_claims.tools import (
         audit_tools,
         claim_tools,
+        checkpoint_tools,
         deny_claim,
         fnol_tools,
         fnol_writes,
@@ -609,6 +616,15 @@ def _default_handlers() -> dict[str, Callable[[dict[str, Any]], str]]:
         ),
         "create_pd_task": lambda p: pd_tasks.create_pd_task(str(p["run_id"]), event(p), database(p)),
         "deny_claim": lambda p: deny_claim.deny_claim(str(p["run_id"]), event(p), database(p)),
+        "record_checkpoint_input": lambda p: checkpoint_tools.record_checkpoint_input(
+            str(p["run_id"]),
+            str(p["entry_id"]),
+            str(p["checkpoint_key"]),
+            str(p["response_value"]),
+            str(p.get("pack_id") or "claims"),
+            database(p),
+            p.get("response_notes"),
+        ),
         "deny_fnol": lambda p: fnol_writes.deny_fnol(str(p["run_id"]), event(p), database(p)),
         "close_fnol_incident_only": lambda p: fnol_writes.close_fnol_incident_only(
             str(p["run_id"]), event(p), database(p)
@@ -732,6 +748,7 @@ def _underwriting_handlers() -> dict[str, Callable[[dict[str, Any]], str]]:
             "write_referral_queue": lambda p: uw_writes.write_referral_queue(
                 str(p["run_id"]), event(p), database(p)
             ),
+            "record_checkpoint_input": lambda p: _record_checkpoint(p),
         }
     )
     return handlers
@@ -747,6 +764,20 @@ def _default_execute_dml() -> DmlFn:
     from iceberg_mcp_server_claims.tools.impala_tools import execute_dml
 
     return execute_dml
+
+
+def _record_checkpoint(params: dict[str, Any]) -> str:
+    from iceberg_mcp_server_claims.tools import checkpoint_tools
+
+    return checkpoint_tools.record_checkpoint_input(
+        str(params["run_id"]),
+        str(params["entry_id"]),
+        str(params["checkpoint_key"]),
+        str(params["response_value"]),
+        str(params.get("pack_id") or "underwriting"),
+        params.get("database"),
+        params.get("response_notes"),
+    )
 
 
 def _json_arg(value: Any) -> str:

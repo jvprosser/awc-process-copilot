@@ -2,16 +2,26 @@
 
 from __future__ import annotations
 
+import os
 import re
 from typing import Any
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_CATALOG_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 
 
 def validate_ident(name: str, kind: str = "identifier") -> str:
     if not _IDENT_RE.match(name):
         raise ValueError(f"Invalid {kind}: {name!r}")
     return name
+
+
+def qualify(schema: str) -> str:
+    schema = validate_ident(schema, "database")
+    catalog = (os.getenv("TRINO_CATALOG") or "iceberg-base").strip()
+    if not _CATALOG_RE.match(catalog):
+        raise ValueError(f"Invalid catalog: {catalog!r}")
+    return f'"{catalog}"."{schema}"'
 
 
 def sql_quote(value: Any) -> str:
@@ -52,7 +62,7 @@ SELECT
   r.participant_id,
   r.hold_or_aml_flag,
   r.requested_amount
-FROM {db}.distribution_request r
+FROM {qualify(db)}.distribution_request r
 WHERE r.distribution_request_id = {cid}
 LIMIT 1
 """.strip()
@@ -66,13 +76,13 @@ def distribution_routing_signals_sql(claim_id: int | str, database: str) -> str:
 WITH
 qdro AS (
   SELECT COUNT(*) AS cnt
-  FROM {db}.distribution_qdro
+  FROM {qualify(db)}.distribution_qdro
   WHERE distribution_request_id = {cid}
     AND is_active = TRUE
 ),
 emer AS (
   SELECT COALESCE(MAX(prior_count), 0) AS prior_count
-  FROM {db}.distribution_emergency_ytd
+  FROM {qualify(db)}.distribution_emergency_ytd
   WHERE distribution_request_id = {cid}
 )
 SELECT
@@ -90,13 +100,13 @@ SELECT
   COALESCE(ln.available_plan_loan_capacity, 0) AS available_plan_loan_capacity,
   (qdro.cnt > 0) AS has_active_qdro_hold,
   emer.prior_count AS prior_emergency_distributions_this_year
-FROM {db}.distribution_request r
-LEFT JOIN {db}.distribution_hardship h
+FROM {qualify(db)}.distribution_request r
+LEFT JOIN {qualify(db)}.distribution_hardship h
   ON h.distribution_request_id = r.distribution_request_id
-LEFT JOIN {db}.distribution_plan p ON p.plan_id = r.plan_id
-LEFT JOIN {db}.distribution_participant part
+LEFT JOIN {qualify(db)}.distribution_plan p ON p.plan_id = r.plan_id
+LEFT JOIN {qualify(db)}.distribution_participant part
   ON part.participant_id = r.participant_id
-LEFT JOIN {db}.distribution_loan ln
+LEFT JOIN {qualify(db)}.distribution_loan ln
   ON ln.distribution_request_id = r.distribution_request_id
 CROSS JOIN qdro
 CROSS JOIN emer
@@ -110,7 +120,7 @@ def distribution_exception_view_sql(claim_id: int | str, database: str) -> str:
     cid = int(claim_id)
     return f"""
 SELECT exception_id, reason_code, queue, required_docs
-FROM {db}.distribution_exception
+FROM {qualify(db)}.distribution_exception
 WHERE distribution_request_id = {cid}
 """.strip()
 
@@ -120,7 +130,7 @@ def distribution_rmd_view_sql(claim_id: int | str, database: str) -> str:
     cid = int(claim_id)
     return f"""
 SELECT tax_year, required_amount, paid_amount, shortfall_amount, deadline
-FROM {db}.distribution_rmd
+FROM {qualify(db)}.distribution_rmd
 WHERE distribution_request_id = {cid}
 LIMIT 1
 """.strip()
@@ -131,7 +141,7 @@ def distribution_court_orders_sql(claim_id: int | str, database: str) -> str:
     cid = int(claim_id)
     return f"""
 SELECT court_order_id, docket_number, status_code
-FROM {db}.distribution_court_order
+FROM {qualify(db)}.distribution_court_order
 WHERE distribution_request_id = {cid}
   AND UPPER(COALESCE(status_code, '')) = 'PENDING'
 """.strip()
@@ -149,9 +159,9 @@ SELECT
   COALESCE(p.plan_mandates_loan_exhaustion, FALSE) AS plan_mandates_loan_exhaustion,
   part.participant_marital_status,
   COALESCE(part.spousal_consent_verified, FALSE) AS spousal_consent_verified
-FROM {db}.distribution_request r
-LEFT JOIN {db}.distribution_plan p ON p.plan_id = r.plan_id
-LEFT JOIN {db}.distribution_participant part
+FROM {qualify(db)}.distribution_request r
+LEFT JOIN {qualify(db)}.distribution_plan p ON p.plan_id = r.plan_id
+LEFT JOIN {qualify(db)}.distribution_participant part
   ON part.participant_id = r.participant_id
 WHERE r.distribution_request_id = {cid}
 LIMIT 1
@@ -163,7 +173,7 @@ def distribution_loan_summary_view_sql(claim_id: int | str, database: str) -> st
     cid = int(claim_id)
     return f"""
 SELECT available_plan_loan_capacity, outstanding_loan_balance, max_loan_amount
-FROM {db}.distribution_loan
+FROM {qualify(db)}.distribution_loan
 WHERE distribution_request_id = {cid}
 LIMIT 1
 """.strip()
@@ -174,7 +184,7 @@ def distribution_qdro_details_view_sql(claim_id: int | str, database: str) -> st
     cid = int(claim_id)
     return f"""
 SELECT qdro_id, is_active, order_status_code, alternate_payee_name, hold_reason
-FROM {db}.distribution_qdro
+FROM {qualify(db)}.distribution_qdro
 WHERE distribution_request_id = {cid}
 """.strip()
 
@@ -182,7 +192,7 @@ WHERE distribution_request_id = {cid}
 def insert_outbound_notice_sql(database: str, row: dict[str, Any]) -> str:
     db = validate_ident(database, "database")
     return (
-        f"INSERT INTO {db}.distribution_outbound_notice ("
+        f"INSERT INTO {qualify(db)}.distribution_outbound_notice ("
         "notice_id, distribution_request_id, purpose_code, channel_code, "
         "body_text, run_id, created_at"
         ") VALUES ("

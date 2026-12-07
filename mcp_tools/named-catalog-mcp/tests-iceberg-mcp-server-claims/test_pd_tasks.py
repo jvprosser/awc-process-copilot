@@ -20,7 +20,7 @@ def test_insert_pd_task_sql():
             "run_id": "demo-401-pd",
         },
     )
-    assert "INSERT INTO car_insurance_claims.pd_task" in sql
+    assert 'INSERT INTO "iceberg-base"."car_insurance_claims".pd_task' in sql
     assert "incident_report_number" in sql
     assert "REQUEST_POLICE_REPORT" in sql
     assert "401" in sql
@@ -54,8 +54,8 @@ def test_create_pd_task_ok():
     assert payload["audit_table"] == "agent_run_audit"
     assert payload["next_step"] == "DetermineFault"
     assert len(captured) == 2
-    assert "INSERT INTO car_insurance_claims.pd_task" in captured[0]
-    assert "INSERT INTO car_insurance_claims.agent_run_audit" in captured[1]
+    assert 'INSERT INTO "iceberg-base"."car_insurance_claims".pd_task' in captured[0]
+    assert 'INSERT INTO "iceberg-base"."car_insurance_claims".agent_run_audit' in captured[1]
     assert "DetermineFault" in captured[1]
 
 
@@ -167,11 +167,12 @@ def test_create_pd_task_collect_skips_second_sms():
     assert payload["sms_already_sent"] is True
     assert payload["to_phone"] == "+1-555-0101"
     assert "claims app" in payload["sms_body"]
-    assert not any("INSERT INTO car_insurance_claims.claim_outbound_message" in s for s in captured)
+    assert not any('INSERT INTO "iceberg-base"."car_insurance_claims".claim_outbound_message' in s for s in captured)
     assert len(captured) == 2
 
 
-def test_create_pd_task_request_ok_without_incident_number():
+def test_create_pd_task_request_ok_without_incident_number(tmp_path, monkeypatch):
+    monkeypatch.setenv("ENTRY_SESSION_DIR", str(tmp_path))
     captured: list[str] = []
 
     def fake_dml(sql: str):
@@ -188,10 +189,13 @@ def test_create_pd_task_request_ok_without_incident_number():
     payload = json.loads(raw)
     assert payload["ok"] is True
     assert "incident_report_number" not in payload
-    assert "INSERT INTO car_insurance_claims.pd_task" in captured[0]
+    assert payload["letter_written"] is False
+    assert list(tmp_path.glob("*_letter.txt")) == []
+    assert 'INSERT INTO "iceberg-base"."car_insurance_claims".pd_task' in captured[0]
 
 
-def test_create_pd_task_request_stores_incident_number():
+def test_create_pd_task_request_stores_incident_number(tmp_path, monkeypatch):
+    monkeypatch.setenv("ENTRY_SESSION_DIR", str(tmp_path))
     captured: list[str] = []
 
     def fake_dml(sql: str):
@@ -208,11 +212,20 @@ def test_create_pd_task_request_stores_incident_number():
     payload = json.loads(raw)
     assert payload["ok"] is True
     assert payload["incident_report_number"] == "SPD-25-11887"
+    assert payload["letter_written"] is True
+    assert payload["letter_subject"] == "Police report request SPD-25-11887"
+    assert "SPD-25-11887" in payload["letter_body"]
+    assert "401" not in payload["letter_body"]
+    assert "CLM-" not in payload["letter_body"]
+    letter = next(tmp_path.glob("*_letter.txt")).read_text(encoding="utf-8")
+    assert "Subject: Police report request SPD-25-11887" in letter
+    assert "401" not in letter
     assert "SPD-25-11887" in captured[0]
     assert "SPD-25-11887" in captured[1]
 
 
-def test_create_pd_task_request_ok_even_if_police_on_file():
+def test_create_pd_task_request_ok_even_if_police_on_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("ENTRY_SESSION_DIR", str(tmp_path))
     raw = pd_tasks.create_pd_task(
         "demo-401-pd",
         json.dumps({"claim_id": "401", "task_type_code": "REQUEST_POLICE_REPORT"}),

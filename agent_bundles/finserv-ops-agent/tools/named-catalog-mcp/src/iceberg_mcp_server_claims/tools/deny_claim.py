@@ -11,7 +11,7 @@ from iceberg_mcp_server_claims.tools.audit_tools import (
     insert_audit_event_sql,
     validate_run_id,
 )
-from iceberg_mcp_server_claims.tools.claim_sql import validate_ident
+from iceberg_mcp_server_claims.tools.claim_sql import qualify, validate_ident
 
 QueryFn = Callable[[str], list[dict[str, Any]]]
 DmlFn = Callable[[str], str]
@@ -28,7 +28,7 @@ def _default_database(database: str | None) -> str:
 def update_claim_denied_sql(database: str, claim_id: int) -> str:
     db = validate_ident(database, "database")
     return (
-        f"UPDATE {db}.claim SET claim_status_code = 'DENIED' "
+        f"UPDATE {qualify(db)}.claim SET claim_status_code = 'DENIED' "
         f"WHERE claim_id = {int(claim_id)} "
         f"AND UPPER(COALESCE(claim_status_code, '')) NOT IN ('CLOSED', 'DENIED')"
     )
@@ -69,7 +69,7 @@ def deny_claim(
         )
 
     cid = int(claim_id)
-    status_sql = f"SELECT claim_status_code FROM {db}.claim WHERE claim_id = {cid}"
+    status_sql = f"SELECT claim_status_code FROM {qualify(db)}.claim WHERE claim_id = {cid}"
     try:
         rows = qr(status_sql)
     except Exception as exc:

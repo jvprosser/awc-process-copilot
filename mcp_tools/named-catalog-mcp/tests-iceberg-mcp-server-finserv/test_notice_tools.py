@@ -19,7 +19,7 @@ def test_insert_outbound_notice_sql():
             "run_id": "demo-7013-notice",
         },
     )
-    assert "INSERT INTO retirement_distributions.distribution_outbound_notice" in statement
+    assert 'INSERT INTO "iceberg-base"."retirement_distributions".distribution_outbound_notice' in statement
     assert "7013" in statement
     assert "REQUEST_SELF_CERTIFICATION" in statement
 

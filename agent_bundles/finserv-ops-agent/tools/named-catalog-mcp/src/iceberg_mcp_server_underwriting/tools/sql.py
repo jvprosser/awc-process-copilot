@@ -2,16 +2,26 @@
 
 from __future__ import annotations
 
+import os
 import re
 from typing import Any
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_CATALOG_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 
 
 def validate_ident(name: str, kind: str = "identifier") -> str:
     if not _IDENT_RE.match(name):
         raise ValueError(f"Invalid {kind}: {name!r}")
     return name
+
+
+def qualify(schema: str) -> str:
+    schema = validate_ident(schema, "database")
+    catalog = (os.getenv("TRINO_CATALOG") or "iceberg-base").strip()
+    if not _CATALOG_RE.match(catalog):
+        raise ValueError(f"Invalid catalog: {catalog!r}")
+    return f'"{catalog}"."{schema}"'
 
 
 def validate_min_confidence(value: Any, default: float = 0.8) -> float:
@@ -79,7 +89,7 @@ SELECT
   s.total_insured_value,
   s.submission_timestamp,
   s.submission_status_code
-FROM {db}.submissions s
+FROM {qualify(db)}.submissions s
 WHERE s.submission_id = {sid}
 LIMIT 1
 """.strip()
@@ -276,12 +286,12 @@ SELECT
     WHEN COALESCE(rc.rental_count, 0) > 0 AND (rc.rental_count != COALESCE(tr.unit_count, 0) OR COALESCE(tm.unit_mismatch, 0) = 1) THEN 'roster does not match the rental value rent roll'
     ELSE ''
   END AS tenant_roster_review_detail
-FROM {db}.submissions s
-LEFT JOIN {db}.property_risk_scores p
+FROM {qualify(db)}.submissions s
+LEFT JOIN {qualify(db)}.property_risk_scores p
   ON p.submission_id = s.submission_id
-LEFT JOIN {db}.loss_history_summary l
+LEFT JOIN {qualify(db)}.loss_history_summary l
   ON l.submission_id = s.submission_id
-LEFT JOIN {db}.submission_party_role r
+LEFT JOIN {qualify(db)}.submission_party_role r
   ON r.submission_id = s.submission_id
  AND r.role_type_code = 'UNDERWRITER'
  AND r.is_current_assignment = TRUE
@@ -289,8 +299,8 @@ LEFT JOIN (
   SELECT
     d.submission_id,
     MIN(w.confidence) AS min_ocr_confidence
-  FROM {db}.ocr_document d
-  LEFT JOIN {db}.ocr_word w
+  FROM {qualify(db)}.ocr_document d
+  LEFT JOIN {qualify(db)}.ocr_word w
     ON w.document_id = d.document_id
   GROUP BY d.submission_id
 ) ocr
@@ -306,7 +316,7 @@ LEFT JOIN (
       ),
       '; '
     ) AS low_ocr_spans
-  FROM {db}.ocr_word
+  FROM {qualify(db)}.ocr_word
   WHERE confidence < 0.8
   GROUP BY submission_id
 ) low
@@ -345,7 +355,7 @@ LEFT JOIN (
     ) AS bi_coinsurance,
     MAX(protection_class) AS protection_class,
     MAX(CASE WHEN sprinklered THEN 1 ELSE 0 END) AS sprinklered_flag
-  FROM {db}.statement_of_values
+  FROM {qualify(db)}.statement_of_values
   GROUP BY submission_id
 ) sov
   ON sov.submission_id = s.submission_id
@@ -367,8 +377,8 @@ LEFT JOIN (
     MAX(w.property_management_fees) AS management_fees,
     COALESCE(SUM(t.annual_base_rent), 0) AS rent_sum,
     COALESCE(SUM(t.square_footage), 0) AS sq_ft_sum
-  FROM {db}.rental_value_worksheet w
-  LEFT JOIN {db}.rental_value_tenant t
+  FROM {qualify(db)}.rental_value_worksheet w
+  LEFT JOIN {qualify(db)}.rental_value_tenant t
     ON t.worksheet_id = w.worksheet_id
   GROUP BY w.submission_id
 ) rv
@@ -399,8 +409,8 @@ LEFT JOIN (
         THEN LOWER(CONCAT(COALESCE(s.system_type, ''), ' ', COALESCE(s.notes, '')))
       END
     ) AS plumbing_text
-  FROM {db}.four_point_inspection i
-  LEFT JOIN {db}.four_point_system s
+  FROM {qualify(db)}.four_point_inspection i
+  LEFT JOIN {qualify(db)}.four_point_system s
     ON s.inspection_id = i.inspection_id
   GROUP BY i.submission_id
 ) fp
@@ -419,8 +429,8 @@ LEFT JOIN (
     COALESCE(SUM(p.total_incurred), 0) AS policy_incurred,
     COALESCE(SUM(p.total_paid), 0) AS policy_paid,
     COALESCE(SUM(p.total_reserved), 0) AS policy_reserved
-  FROM {db}.loss_run_report r
-  LEFT JOIN {db}.loss_run_policy p
+  FROM {qualify(db)}.loss_run_report r
+  LEFT JOIN {qualify(db)}.loss_run_policy p
     ON p.report_id = r.report_id
   GROUP BY r.submission_id
 ) lr
@@ -434,8 +444,8 @@ LEFT JOIN (
     MAX(LOWER(COALESCE(n.invoice_status, ''))) AS invoice_status,
     MAX(CASE WHEN TRIM(COALESCE(n.claim_description, '')) = '' THEN 1 ELSE 0 END) AS blank_description,
     COALESCE(SUM(li.amount), 0) AS line_sum
-  FROM {db}.large_loss_narrative n
-  LEFT JOIN {db}.large_loss_invoice_line li
+  FROM {qualify(db)}.large_loss_narrative n
+  LEFT JOIN {qualify(db)}.large_loss_invoice_line li
     ON li.narrative_id = n.narrative_id
   GROUP BY n.submission_id
 ) ll
@@ -451,8 +461,8 @@ LEFT JOIN (
         ELSE 0
       END
     ) AS claim_in_term
-  FROM {db}.loss_run_policy p
-  INNER JOIN {db}.large_loss_narrative n
+  FROM {qualify(db)}.loss_run_policy p
+  INNER JOIN {qualify(db)}.large_loss_narrative n
     ON n.submission_id = p.submission_id
   GROUP BY p.submission_id
 ) span
@@ -487,15 +497,15 @@ LEFT JOIN (
         ELSE 0
       END
     ) AS cooking_flag
-  FROM {db}.tenant_roster d
-  LEFT JOIN {db}.tenant_roster_unit u
+  FROM {qualify(db)}.tenant_roster d
+  LEFT JOIN {qualify(db)}.tenant_roster_unit u
     ON u.roster_id = d.roster_id
   GROUP BY d.submission_id
 ) tr
   ON tr.submission_id = s.submission_id
 LEFT JOIN (
   SELECT submission_id, COUNT(*) AS rental_count
-  FROM {db}.rental_value_tenant
+  FROM {qualify(db)}.rental_value_tenant
   GROUP BY submission_id
 ) rc
   ON rc.submission_id = s.submission_id
@@ -511,14 +521,14 @@ LEFT JOIN (
         ELSE 0
       END
     ) AS unit_mismatch
-  FROM {db}.tenant_roster_unit u
+  FROM {qualify(db)}.tenant_roster_unit u
   INNER JOIN (
     SELECT submission_id
-    FROM {db}.rental_value_tenant
+    FROM {qualify(db)}.rental_value_tenant
     GROUP BY submission_id
   ) has_rv
     ON has_rv.submission_id = u.submission_id
-  LEFT JOIN {db}.rental_value_tenant rv
+  LEFT JOIN {qualify(db)}.rental_value_tenant rv
     ON rv.submission_id = u.submission_id
    AND rv.unit = u.unit_number
   GROUP BY u.submission_id
@@ -547,8 +557,8 @@ SELECT
   w.confidence,
   f.field_path,
   f.field_value
-FROM {db}.ocr_word w
-JOIN {db}.ocr_field f
+FROM {qualify(db)}.ocr_word w
+JOIN {qualify(db)}.ocr_field f
   ON f.submission_id = w.submission_id
  AND f.document_id = w.document_id
  AND strpos(f.field_value, w.word_text) > 0
@@ -574,13 +584,13 @@ SELECT
   s.submission_status_code,
   pe.first_name,
   pe.last_name
-FROM {db}.submissions s
-INNER JOIN {db}.submission_party_role r
+FROM {qualify(db)}.submissions s
+INNER JOIN {qualify(db)}.submission_party_role r
   ON r.submission_id = s.submission_id
  AND r.role_type_code = 'UNDERWRITER'
  AND r.is_current_assignment = TRUE
  AND r.party_id = {pid}
-LEFT JOIN {db}.person pe ON pe.party_id = r.party_id
+LEFT JOIN {qualify(db)}.person pe ON pe.party_id = r.party_id
 WHERE UPPER(COALESCE(s.submission_status_code, '')) NOT IN ('DECLINED', 'QUOTED')
 ORDER BY s.submission_id
 """.strip()
@@ -589,7 +599,7 @@ ORDER BY s.submission_id
 def insert_decline_sql(database: str, row: dict[str, Any]) -> str:
     db = validate_ident(database, "database")
     return (
-        f"INSERT INTO {db}.submission_decline ("
+        f"INSERT INTO {qualify(db)}.submission_decline ("
         "decline_id, submission_id, reason_code, run_id, created_at"
         ") VALUES ("
         f"{sql_quote(row['decline_id'])}, {sql_quote(row['submission_id'])}, "
@@ -601,7 +611,7 @@ def insert_decline_sql(database: str, row: dict[str, Any]) -> str:
 def insert_quote_sql(database: str, row: dict[str, Any]) -> str:
     db = validate_ident(database, "database")
     return (
-        f"INSERT INTO {db}.quote_issuance ("
+        f"INSERT INTO {qualify(db)}.quote_issuance ("
         "quote_id, submission_id, rating_tier, premium_cents, run_id, created_at"
         ") VALUES ("
         f"{sql_quote(row['quote_id'])}, {sql_quote(row['submission_id'])}, "
@@ -613,7 +623,7 @@ def insert_quote_sql(database: str, row: dict[str, Any]) -> str:
 def insert_enrichment_sql(database: str, row: dict[str, Any]) -> str:
     db = validate_ident(database, "database")
     return (
-        f"INSERT INTO {db}.data_enrichment_request ("
+        f"INSERT INTO {qualify(db)}.data_enrichment_request ("
         "enrichment_id, submission_id, provider_type, run_id, created_at"
         ") VALUES ("
         f"{sql_quote(row['enrichment_id'])}, {sql_quote(row['submission_id'])}, "
@@ -625,7 +635,7 @@ def insert_enrichment_sql(database: str, row: dict[str, Any]) -> str:
 def insert_referral_sql(database: str, row: dict[str, Any]) -> str:
     db = validate_ident(database, "database")
     return (
-        f"INSERT INTO {db}.referral_queue ("
+        f"INSERT INTO {qualify(db)}.referral_queue ("
         "referral_id, submission_id, queue_code, run_id, created_at"
         ") VALUES ("
         f"{sql_quote(row['referral_id'])}, {sql_quote(row['submission_id'])}, "

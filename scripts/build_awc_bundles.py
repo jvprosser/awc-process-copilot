@@ -7,15 +7,18 @@ copies under agent_bundles/*/tools/*/packs.
 from __future__ import annotations
 
 import shutil
+import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLES = {
-    "insurance-ops-agent": ("claims", "fnol", "underwriting"),
+    "claims-ops-agent": ("claims", "fnol"),
+    "underwriting-ops-agent": ("underwriting",),
     "finserv-ops-agent": ("retirement_distributions", "retirement_rollovers"),
 }
 TOOLS = ("named-catalog-mcp", "entry-runtime-mcp")
 SKIP = {"tests", "__pycache__", ".pytest_cache", ".venv"}
+MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 
 
 def _ignore(directory: str, names: list[str]) -> set[str]:
@@ -61,6 +64,25 @@ def _copy_packs(tool_dir: Path, pack_ids: tuple[str, ...]) -> None:
         )
 
 
+def _skip_member(path: Path) -> bool:
+    return any(part in SKIP or part.startswith("tests-") for part in path.parts)
+
+
+def _pack(bundle: Path) -> None:
+    archive = bundle.parent / f"{bundle.name}.tar.gz"
+    if archive.exists():
+        archive.unlink()
+    with tarfile.open(archive, "w:gz") as tar:
+        for path in sorted(bundle.rglob("*")):
+            if not path.is_file() or _skip_member(path):
+                continue
+            tar.add(path, arcname=str(path.relative_to(bundle)))
+    size = archive.stat().st_size
+    if size > MAX_BUNDLE_BYTES:
+        raise SystemExit(f"{archive.name} is {size} bytes, over 64 MiB")
+    print(f"packed {archive.name}: {size} bytes")
+
+
 def build() -> None:
     for bundle_name, pack_ids in BUNDLES.items():
         bundle = ROOT / "agent_bundles" / bundle_name
@@ -68,6 +90,7 @@ def build() -> None:
         for tool in TOOLS:
             tool_dir = _copy_tool(bundle, tool)
             _copy_packs(tool_dir, pack_ids)
+        _pack(bundle)
         print(f"built {bundle_name}: {', '.join(pack_ids)}")
 
 

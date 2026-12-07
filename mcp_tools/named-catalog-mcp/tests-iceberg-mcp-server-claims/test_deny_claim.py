@@ -9,7 +9,7 @@ from iceberg_mcp_server_claims.tools import deny_claim
 
 def test_update_claim_denied_sql():
     sql = deny_claim.update_claim_denied_sql("car_insurance_claims", 404)
-    assert "UPDATE car_insurance_claims.claim" in sql
+    assert 'UPDATE "iceberg-base"."car_insurance_claims".claim' in sql
     assert "claim_status_code = 'DENIED'" in sql
     assert "claim_id = 404" in sql
     assert "CLOSED" in sql
@@ -46,8 +46,8 @@ def test_deny_claim_ok():
     assert payload["terminal"] is True
     assert payload["audit_table"] == "agent_run_audit"
     assert len(captured) == 2
-    assert "UPDATE car_insurance_claims.claim" in captured[0]
-    assert "INSERT INTO car_insurance_claims.agent_run_audit" in captured[1]
+    assert 'UPDATE "iceberg-base"."car_insurance_claims".claim' in captured[0]
+    assert 'INSERT INTO "iceberg-base"."car_insurance_claims".agent_run_audit' in captured[1]
     assert "DenyUnlawfulOperation" in captured[1]
 
 

@@ -10,7 +10,7 @@ from iceberg_mcp_server_finserv.tools import dist_tools, sql
 def test_spine_sql_contains_request_id_and_db():
     text = sql.distribution_spine_sql(7002, "retirement_distributions")
     assert "distribution_request_id = 7002" in text
-    assert "retirement_distributions.distribution_request" in text
+    assert '"iceberg-base"."retirement_distributions".distribution_request' in text
 
 
 def test_signals_sql_selects_ingredients_not_derived_booleans():

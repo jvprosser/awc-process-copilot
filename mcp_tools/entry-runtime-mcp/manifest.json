@@ -3,31 +3,50 @@
   "name": "entry-runtime-mcp",
   "version": "0.2.0",
   "description": "Build, validate, and route an entry. Case JSON stays in ENTRY_SESSION_DIR.",
+  "author": {
+    "name": "AWC Process Copilot"
+  },
   "server": {
     "type": "uv",
     "entry_point": "src/entry_runtime_mcp/server.py",
     "mcp_config": {
       "command": "uv",
-      "args": ["run", "--directory", ".", "python", "-m", "entry_runtime_mcp.server"]
+      "args": ["run", "--directory", ".", "python", "-m", "entry_runtime_mcp.server"],
+      "env": {
+        "ENTRY_SESSION_DIR": "${user_config.entry_session_dir}"
+      }
     }
   },
   "compatibility": {
     "platforms": ["linux"]
   },
   "tools": [
-    {"name": "build_entry_graph", "annotations": {"readOnlyHint": true, "destructiveHint": false}},
-    {"name": "validate_entry_graph", "annotations": {"readOnlyHint": true, "destructiveHint": false}},
-    {"name": "route_entry", "annotations": {"readOnlyHint": true, "destructiveHint": false}},
-    {"name": "pre_route_text", "annotations": {"readOnlyHint": true, "destructiveHint": false}},
-    {"name": "save_entry_artifact", "annotations": {"readOnlyHint": true, "destructiveHint": false}}
+    {
+      "name": "build_entry_graph",
+      "description": "Build the entry case JSON for the named pack."
+    },
+    {
+      "name": "validate_entry_graph",
+      "description": "Validate the entry case JSON."
+    },
+    {
+      "name": "route_entry",
+      "description": "Run the pack playbook and return the route JSON."
+    },
+    {
+      "name": "pre_route_text",
+      "description": "Classify unstructured text against the pack exemplars."
+    },
+    {
+      "name": "save_entry_artifact",
+      "description": "Save a letter or SMS artifact for an entry."
+    }
   ],
-  "env": {
-    "ENTRY_SESSION_DIR": "${user_config.entry_session_dir}"
-  },
   "user_config": {
     "entry_session_dir": {
       "type": "string",
       "title": "Per-session entry directory",
+      "description": "Directory for case JSON and letter or SMS artifacts.",
       "required": false,
       "default": "/tmp/entry_runtime"
     }

@@ -1,22 +1,39 @@
 {
   "specVersion": "1.2.0",
   "egressRules": [
-    {"destination": "${user_config.trino_host}", "port": 443, "protocol": "https"},
-    {"destination": "pypi.org", "port": 443, "protocol": "https"},
-    {"destination": "files.pythonhosted.org", "port": 443, "protocol": "https"}
+    {"host": "${user_config.trino_host}"},
+    {"host": "pypi.org"},
+    {"host": "files.pythonhosted.org"}
   ],
-  "userConfig": {
+  "mcpServers": [
+    {
+      "name": "named-catalog-mcp",
+      "tools": ["run_named_query", "run_named_write"]
+    },
+    {
+      "name": "entry-runtime-mcp",
+      "tools": [
+        "build_entry_graph",
+        "validate_entry_graph",
+        "route_entry",
+        "pre_route_text",
+        "save_entry_artifact"
+      ]
+    }
+  ],
+  "user_config": {
     "knox_jwt": {"type": "string", "sensitive": true},
     "trino_host": {"type": "string", "sensitive": false},
+    "trino_catalog": {"type": "string", "sensitive": false},
     "trino_jwt_audience": {"type": "string", "sensitive": false}
   },
-  "permissions": {
-    "run_named_query": "allow",
-    "build_entry_graph": "allow",
-    "validate_entry_graph": "allow",
-    "route_entry": "allow",
-    "pre_route_text": "allow",
-    "save_entry_artifact": "allow",
-    "run_named_write": "ask"
-  }
+  "permissions": [
+    {"action": "allow", "tool": "named-catalog-mcp__run_named_query"},
+    {"action": "ask", "tool": "named-catalog-mcp__run_named_write"},
+    {"action": "allow", "tool": "entry-runtime-mcp__build_entry_graph"},
+    {"action": "allow", "tool": "entry-runtime-mcp__validate_entry_graph"},
+    {"action": "allow", "tool": "entry-runtime-mcp__route_entry"},
+    {"action": "allow", "tool": "entry-runtime-mcp__pre_route_text"},
+    {"action": "allow", "tool": "entry-runtime-mcp__save_entry_artifact"}
+  ]
 }

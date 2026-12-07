@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from named_catalog_mcp.server import run_named_query, run_named_write
-from named_catalog_mcp.trino_client import normalize_sql, require_jwt
+from named_catalog_mcp.trino_client import normalize_sql, quote_ident, require_jwt
 
 
 def test_normalize_sql_drops_impala_dialect():
@@ -18,6 +18,19 @@ def test_normalize_sql_drops_impala_dialect():
         normalize_sql("REFRESH demo.claim")
     with pytest.raises(ValueError):
         normalize_sql("INVALIDATE METADATA demo.claim")
+
+
+def test_catalog_ident_allows_a_hyphen_and_schema_does_not():
+    assert quote_ident("iceberg-base", "catalog") == '"iceberg-base"'
+    with pytest.raises(ValueError):
+        quote_ident("iceberg-base", "schema")
+    with pytest.raises(ValueError):
+        quote_ident("bad-table", "identifier")
+    for bad in ("bad name", "a;b", 'a"b'):
+        with pytest.raises(ValueError):
+            quote_ident(bad, "catalog")
+        with pytest.raises(ValueError):
+            quote_ident(bad, "identifier")
 
 
 def test_missing_jwt_fails_closed(monkeypatch):

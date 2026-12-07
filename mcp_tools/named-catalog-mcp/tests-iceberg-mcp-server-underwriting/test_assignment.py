@@ -14,8 +14,8 @@ def test_list_sql_filters_role_and_terminal_status():
     assert "is_current_assignment = TRUE" in statement
     assert "r.party_id = 14" in statement
     assert "NOT IN ('DECLINED', 'QUOTED')" in statement
-    assert "underwriting.submission_party_role" in statement
-    assert "underwriting.person" in statement
+    assert '"iceberg-base"."underwriting".submission_party_role' in statement
+    assert '"iceberg-base"."underwriting".person' in statement
 
 
 def test_list_handler_returns_name_and_rows():
@@ -99,8 +99,8 @@ def test_snapshot_sql_projects_current_underwriter():
 
 def test_low_confidence_sql_joins_word_to_field():
     statement = uw_sql.list_low_confidence_fields_sql(9200, "underwriting", 0.7)
-    assert "underwriting.ocr_word" in statement
-    assert "underwriting.ocr_field" in statement
+    assert '"iceberg-base"."underwriting".ocr_word' in statement
+    assert '"iceberg-base"."underwriting".ocr_field' in statement
     assert "strpos(f.field_value, w.word_text) > 0" in statement
     assert "w.submission_id = 9200" in statement
     assert "w.confidence < 0.7" in statement

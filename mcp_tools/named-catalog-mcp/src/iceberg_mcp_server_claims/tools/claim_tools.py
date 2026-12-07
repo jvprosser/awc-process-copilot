@@ -7,6 +7,11 @@ import os
 from typing import Any, Callable
 
 from iceberg_mcp_server_claims.tools import claim_sql
+from iceberg_mcp_server_claims.tools.checkpoint_tools import (
+    checkpoints_from_rows,
+    latest_checkpoint_sql,
+    subrogation_amounts_sql,
+)
 
 
 QueryFn = Callable[[str], list[dict[str, Any]]]
@@ -157,10 +162,26 @@ def get_claim_routing_signals(
         operators = qr(claim_sql.claim_insured_operators_sql(cid, db))
         payments = qr(claim_sql.claim_payment_ids_sql(cid, db))
         recoveries = qr(claim_sql.claim_recovery_ids_sql(cid, db))
+        checkpoints = checkpoints_from_rows(qr(latest_checkpoint_sql(db, cid)))
+        amounts = subrogation_amounts_sql(db, int(cid))
+        paid_rows = qr(amounts["paid_loss_amount"])
+        deductible_rows = qr(amounts["deductible_amount"])
+        fault_rows = qr(amounts["fault"])
     except Exception as exc:
         return json.dumps({"error": str(exc), "claim_id": cid, "database": db})
 
     signals = _bool_fields(signal_rows[0] if signal_rows else {}, bool_keys)
+    signals["checkpoints"] = checkpoints
+    signals["paid_loss_amount"] = float((paid_rows[0].get("paid_loss_amount") if paid_rows else 0) or 0)
+    signals["deductible_amount"] = float(
+        (deductible_rows[0].get("deductible_amount") if deductible_rows else 0) or 0
+    )
+    fault = fault_rows[0] if fault_rows else {}
+    signals["adverse_fault_percent"] = float(fault.get("adverse_fault_percent") or 0)
+    signals["fault_basis_code"] = fault.get("fault_basis_code") or ""
+    signals["net_recoverable_amount"] = (
+        signals["paid_loss_amount"] + signals["deductible_amount"]
+    ) * (signals["adverse_fault_percent"] / 100.0)
     return json.dumps(
         {
             "claim_id": int(cid),

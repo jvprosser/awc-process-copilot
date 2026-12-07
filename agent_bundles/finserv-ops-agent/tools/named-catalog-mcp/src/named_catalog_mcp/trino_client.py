@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_CATALOG_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 _REFRESH = re.compile(r"\b(REFRESH|INVALIDATE\s+METADATA)\b", re.IGNORECASE)
 _INSERT_TABLE = re.compile(r"\bINSERT\s+INTO\s+TABLE\b", re.IGNORECASE)
 _CURRENT_TS = re.compile(r"\bCURRENT_TIMESTAMP\s*\(\s*\)", re.IGNORECASE)
@@ -31,7 +32,8 @@ def require_jwt() -> str:
 
 
 def quote_ident(value: str, kind: str = "identifier") -> str:
-    if not _IDENT.match(value or ""):
+    pattern = _CATALOG_IDENT if kind == "catalog" else _IDENT
+    if not pattern.match(value or ""):
         raise ValueError(f"invalid {kind}")
     return f'"{value}"'
 
@@ -43,17 +45,19 @@ def connect(schema: str | None = None):
     host = os.getenv("TRINO_HOST", "").strip()
     if not host:
         raise RuntimeError("TRINO_HOST is not set")
-    catalog = os.getenv("TRINO_CATALOG", "iceberg")
+    catalog = (os.getenv("TRINO_CATALOG") or "iceberg-base").strip()
     quote_ident(catalog, "catalog")
     if schema:
         quote_ident(schema, "schema")
+    port_text = (os.getenv("TRINO_PORT") or "443").strip()
+    scheme = (os.getenv("TRINO_HTTP_SCHEME") or "https").strip()
     return trino.dbapi.connect(
         host=host,
-        port=int(os.getenv("TRINO_PORT", "443")),
+        port=int(port_text) if port_text.isdigit() else 443,
         user=os.getenv("TRINO_USER", "awc"),
         catalog=catalog,
         schema=schema or None,
-        http_scheme=os.getenv("TRINO_HTTP_SCHEME", "https"),
+        http_scheme=scheme if scheme in ("http", "https") else "https",
         auth=JWTAuthentication(require_jwt()),
     )
 
@@ -91,7 +95,7 @@ def show_tables(database: str | None) -> str:
     import json
 
     schema = database or os.getenv("TRINO_SCHEMA") or os.getenv("IMPALA_DATABASE") or "default"
-    catalog = os.getenv("TRINO_CATALOG", "iceberg")
+    catalog = (os.getenv("TRINO_CATALOG") or "iceberg-base").strip()
     sql = f"SHOW TABLES FROM {quote_ident(catalog, 'catalog')}.{quote_ident(schema, 'schema')}"
     result = run_sql(sql)
     if isinstance(result, str):

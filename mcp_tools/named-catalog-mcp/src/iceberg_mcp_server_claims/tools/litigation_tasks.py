@@ -8,7 +8,7 @@ import os
 from typing import Any
 
 from iceberg_mcp_server_claims.tools.audit_tools import _parse_json_arg, validate_run_id
-from iceberg_mcp_server_claims.tools.claim_sql import sql_quote, validate_ident
+from iceberg_mcp_server_claims.tools.claim_sql import qualify, sql_quote, validate_ident
 
 _TASK_TYPES = frozenset({"COMPLETE_FILE", "ESCALATE_DISCOVERY", "DRAFT_HOLD"})
 
@@ -29,7 +29,7 @@ def insert_litigation_task_sql(database: str, row: dict[str, Any]) -> str:
     due = row.get("due_date")
     due_sql = "NULL" if due in (None, "") else f"CAST({sql_quote(str(due)[:10])} AS DATE)"
     return (
-        f"INSERT INTO {db}.litigation_task ("
+        f"INSERT INTO {qualify(db)}.litigation_task ("
         "litigation_task_id, litigation_case_id, claim_id, task_type_code, "
         "task_status_code, due_date, run_id, created_at"
         ") VALUES ("

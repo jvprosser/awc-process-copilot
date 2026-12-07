@@ -6,6 +6,10 @@ import json
 import os
 from typing import Any, Callable
 
+from iceberg_mcp_server_claims.tools.checkpoint_tools import (
+    checkpoints_from_rows,
+    latest_checkpoint_sql,
+)
 from iceberg_mcp_server_underwriting.tools import sql as uw_sql
 
 QueryFn = Callable[[str], list[dict[str, Any]]]
@@ -136,6 +140,15 @@ def get_submission_routing_signals(
     if err or snap is None:
         return json.dumps({"error": err, "claim_id": str(claim_id), "database": db})
     sid = snap["submission_id"]
+    qr = query_rows
+    if qr is None:
+        from iceberg_mcp_server_underwriting.tools.impala_tools import query_rows as _qr
+
+        qr = _qr
+    try:
+        checkpoint_rows = qr(latest_checkpoint_sql(db, str(sid)))
+    except Exception as exc:
+        return json.dumps({"error": str(exc), "claim_id": sid, "database": db})
     return json.dumps(
         {
             "claim_id": sid,
@@ -143,6 +156,7 @@ def get_submission_routing_signals(
             "submission_id": sid,
             "database": db,
             "signals": {
+                "checkpoints": checkpoints_from_rows(checkpoint_rows),
                 "naics_code": snap["naics_code"],
                 "has_ofac_match": snap["has_ofac_match"],
                 "siu_score": snap["siu_score"],

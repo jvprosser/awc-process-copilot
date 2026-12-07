@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
+import os
 import re
 from typing import Any
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_CATALOG_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 
 
 def validate_ident(name: str, kind: str = "identifier") -> str:
     if not _IDENT_RE.match(name):
         raise ValueError(f"Invalid {kind}: {name!r}")
     return name
+
+
+def qualify(schema: str) -> str:
+    """Quoted catalog.schema. Schema and table names stay hyphen-free."""
+    schema = validate_ident(schema, "database")
+    catalog = (os.getenv("TRINO_CATALOG") or "iceberg-base").strip()
+    if not _CATALOG_RE.match(catalog):
+        raise ValueError(f"Invalid catalog: {catalog!r}")
+    return f'"{catalog}"."{schema}"'
 
 
 def sql_quote(value: Any) -> str:
@@ -76,17 +87,17 @@ SELECT
   c.policy_coverage_id,
   cov.coverage_type_code,
   cl.claim_lifecycle_id
-FROM {db}.claim c
-LEFT JOIN {db}.loss_event le ON c.loss_event_id = le.loss_event_id
-LEFT JOIN {db}.insurance_policy p ON c.policy_id = p.policy_id
-LEFT JOIN {db}.vehicle v ON c.insurable_object_id = v.insurable_object_id
-LEFT JOIN {db}.policy_insurable_object pio
+FROM {qualify(db)}.claim c
+LEFT JOIN {qualify(db)}.loss_event le ON c.loss_event_id = le.loss_event_id
+LEFT JOIN {qualify(db)}.insurance_policy p ON c.policy_id = p.policy_id
+LEFT JOIN {qualify(db)}.vehicle v ON c.insurable_object_id = v.insurable_object_id
+LEFT JOIN {qualify(db)}.policy_insurable_object pio
   ON pio.policy_id = c.policy_id
  AND pio.insurable_object_id = c.insurable_object_id
  AND pio.expiration_date IS NULL
-LEFT JOIN {db}.policy_coverage pc ON c.policy_coverage_id = pc.policy_coverage_id
-LEFT JOIN {db}.coverage cov ON pc.coverage_id = cov.coverage_id
-LEFT JOIN {db}.claim_lifecycle cl ON cl.claim_id = c.claim_id
+LEFT JOIN {qualify(db)}.policy_coverage pc ON c.policy_coverage_id = pc.policy_coverage_id
+LEFT JOIN {qualify(db)}.coverage cov ON pc.coverage_id = cov.coverage_id
+LEFT JOIN {qualify(db)}.claim_lifecycle cl ON cl.claim_id = c.claim_id
 WHERE c.claim_id = {cid}
 LIMIT 1
 """.strip()
@@ -103,13 +114,13 @@ SELECT
   c.claim_status_code,
   pe.first_name,
   pe.last_name
-FROM {db}.claim c
-INNER JOIN {db}.claim_party_role r
+FROM {qualify(db)}.claim c
+INNER JOIN {qualify(db)}.claim_party_role r
   ON r.claim_id = c.claim_id
  AND r.role_type_code = 'ADJUSTER'
  AND r.is_current_assignment = TRUE
  AND r.party_id = {pid}
-LEFT JOIN {db}.person pe ON pe.party_id = r.party_id
+LEFT JOIN {qualify(db)}.person pe ON pe.party_id = r.party_id
 WHERE UPPER(COALESCE(c.claim_status_code, '')) <> 'CLOSED'
 ORDER BY c.claim_id
 """.strip()
@@ -120,7 +131,7 @@ def claim_roles_sql(claim_id: int | str, database: str) -> str:
     cid = int(claim_id)
     return f"""
 SELECT claim_party_role_id, party_id, role_type_code, is_current_assignment
-FROM {db}.claim_party_role
+FROM {qualify(db)}.claim_party_role
 WHERE claim_id = {cid}
   AND is_current_assignment = TRUE
 """.strip()
@@ -138,10 +149,10 @@ SELECT
   d.license_status_code,
   CASE WHEN pd.driver_id IS NOT NULL THEN TRUE ELSE FALSE END AS on_policy,
   pd.is_excluded_driver
-FROM {db}.loss_driver ld
-LEFT JOIN {db}.driver d ON d.driver_id = ld.driver_id
-INNER JOIN {db}.claim c ON c.claim_id = ld.claim_id
-LEFT JOIN {db}.policy_driver pd
+FROM {qualify(db)}.loss_driver ld
+LEFT JOIN {qualify(db)}.driver d ON d.driver_id = ld.driver_id
+INNER JOIN {qualify(db)}.claim c ON c.claim_id = ld.claim_id
+LEFT JOIN {qualify(db)}.policy_driver pd
   ON pd.policy_id = c.policy_id
  AND pd.driver_id = ld.driver_id
  AND pd.expiration_date IS NULL
@@ -166,7 +177,7 @@ sub AS (
   SELECT COUNT(*) AS cnt,
          MIN(subrogation_case_id) AS subrogation_case_id,
          MIN(subrogation_status_code) AS subrogation_status_code
-  FROM {db}.subrogation_case WHERE claim_id = {cid}
+  FROM {qualify(db)}.subrogation_case WHERE claim_id = {cid}
 ),
 lit AS (
   SELECT COUNT(*) AS cnt,
@@ -178,58 +189,58 @@ lit AS (
          MIN(filed_date) AS filed_date,
          MIN(closed_date) AS closed_date,
          MIN(litigation_status_code) AS litigation_status_code
-  FROM {db}.litigation_case WHERE claim_id = {cid}
+  FROM {qualify(db)}.litigation_case WHERE claim_id = {cid}
 ),
 inj AS (
-  SELECT COUNT(*) AS cnt FROM {db}.claim_injury WHERE claim_id = {cid}
+  SELECT COUNT(*) AS cnt FROM {qualify(db)}.claim_injury WHERE claim_id = {cid}
 ),
 pr AS (
   SELECT COUNT(*) AS cnt, MIN(police_report_id) AS police_report_id
-  FROM {db}.police_report WHERE claim_id = {cid}
+  FROM {qualify(db)}.police_report WHERE claim_id = {cid}
 ),
 intake AS (
   SELECT COUNT(*) AS cnt,
          MIN(incident_report_number) AS incident_report_number
-  FROM {db}.claim_police_intake
+  FROM {qualify(db)}.claim_police_intake
   WHERE claim_id = {cid}
     AND incident_report_number IS NOT NULL
     AND TRIM(incident_report_number) <> ''
 ),
 sms AS (
   SELECT COUNT(*) AS cnt
-  FROM {db}.claim_outbound_message
+  FROM {qualify(db)}.claim_outbound_message
   WHERE claim_id = {cid}
     AND purpose_code = 'COLLECT_INCIDENT_REPORT_NUMBER'
 ),
 fd AS (
   SELECT COUNT(*) AS cnt, MIN(fault_determination_id) AS fault_determination_id
-  FROM {db}.fault_determination WHERE claim_id = {cid}
+  FROM {qualify(db)}.fault_determination WHERE claim_id = {cid}
 ),
 ofr AS (
   SELECT COUNT(*) AS cnt,
          SUM(CASE WHEN offer_status_code = 'EXTENDED' THEN 1 ELSE 0 END) AS extended_cnt,
          SUM(CASE WHEN offer_status_code = 'ACCEPTED' THEN 1 ELSE 0 END) AS accepted_cnt
-  FROM {db}.claim_offer WHERE claim_id = {cid}
+  FROM {qualify(db)}.claim_offer WHERE claim_id = {cid}
 ),
 pay AS (
-  SELECT COUNT(*) AS cnt FROM {db}.claim_payment WHERE claim_id = {cid}
+  SELECT COUNT(*) AS cnt FROM {qualify(db)}.claim_payment WHERE claim_id = {cid}
 ),
 rec AS (
-  SELECT COUNT(*) AS cnt FROM {db}.claim_recovery WHERE claim_id = {cid}
+  SELECT COUNT(*) AS cnt FROM {qualify(db)}.claim_recovery WHERE claim_id = {cid}
 ),
 res AS (
-  SELECT COUNT(*) AS cnt FROM {db}.claim_reserve
+  SELECT COUNT(*) AS cnt FROM {qualify(db)}.claim_reserve
   WHERE claim_id = {cid} AND is_current = TRUE
 ),
 fa AS (
   SELECT COUNT(*) AS cnt,
          MIN(fraud_assessment_id) AS fraud_assessment_id,
          MIN(outcome_code) AS fraud_outcome_code
-  FROM {db}.fraud_assessment
+  FROM {qualify(db)}.fraud_assessment
   WHERE claim_id = {cid} AND outcome_code IN ('SUSPECTED', 'PENDING')
 ),
 doc AS (
-  SELECT COUNT(*) AS cnt FROM {db}.claim_document WHERE claim_id = {cid}
+  SELECT COUNT(*) AS cnt FROM {qualify(db)}.claim_document WHERE claim_id = {cid}
 )
 SELECT
   (sub.cnt > 0) AS has_subrogation_case,
@@ -281,7 +292,7 @@ CROSS JOIN doc
 def claim_injury_ids_sql(claim_id: int | str, database: str) -> str:
     db = validate_ident(database, "database")
     cid = int(claim_id)
-    return f"SELECT claim_injury_id FROM {db}.claim_injury WHERE claim_id = {cid}"
+    return f"SELECT claim_injury_id FROM {qualify(db)}.claim_injury WHERE claim_id = {cid}"
 
 
 def claim_offers_sql(claim_id: int | str, database: str) -> str:
@@ -289,7 +300,7 @@ def claim_offers_sql(claim_id: int | str, database: str) -> str:
     cid = int(claim_id)
     return f"""
 SELECT claim_offer_id, offer_status_code
-FROM {db}.claim_offer
+FROM {qualify(db)}.claim_offer
 WHERE claim_id = {cid}
 """.strip()
 
@@ -297,13 +308,13 @@ WHERE claim_id = {cid}
 def claim_payment_ids_sql(claim_id: int | str, database: str) -> str:
     db = validate_ident(database, "database")
     cid = int(claim_id)
-    return f"SELECT claim_payment_id FROM {db}.claim_payment WHERE claim_id = {cid}"
+    return f"SELECT claim_payment_id FROM {qualify(db)}.claim_payment WHERE claim_id = {cid}"
 
 
 def claim_recovery_ids_sql(claim_id: int | str, database: str) -> str:
     db = validate_ident(database, "database")
     cid = int(claim_id)
-    return f"SELECT claim_recovery_id FROM {db}.claim_recovery WHERE claim_id = {cid}"
+    return f"SELECT claim_recovery_id FROM {qualify(db)}.claim_recovery WHERE claim_id = {cid}"
 
 
 def parse_fnol_id(value: int | str) -> int:
@@ -349,22 +360,22 @@ SELECT
   cov.coverage_type_code,
   pc.deductible_amount,
   CASE WHEN pc.policy_coverage_id IS NOT NULL THEN TRUE ELSE FALSE END AS peril_covered
-FROM {db}.fnol f
-LEFT JOIN {db}.loss_event le ON f.loss_event_id = le.loss_event_id
-LEFT JOIN {db}.insurance_policy p ON f.policy_id = p.policy_id
-LEFT JOIN {db}.vehicle v ON f.insurable_object_id = v.insurable_object_id
-LEFT JOIN {db}.policy_insurable_object pio
+FROM {qualify(db)}.fnol f
+LEFT JOIN {qualify(db)}.loss_event le ON f.loss_event_id = le.loss_event_id
+LEFT JOIN {qualify(db)}.insurance_policy p ON f.policy_id = p.policy_id
+LEFT JOIN {qualify(db)}.vehicle v ON f.insurable_object_id = v.insurable_object_id
+LEFT JOIN {qualify(db)}.policy_insurable_object pio
   ON pio.policy_id = f.policy_id
  AND pio.insurable_object_id = f.insurable_object_id
  AND pio.expiration_date IS NULL
-LEFT JOIN {db}.coverage cov
+LEFT JOIN {qualify(db)}.coverage cov
   ON (
     (UPPER(COALESCE(le.loss_cause_code, '')) = 'COLLISION'
      AND cov.coverage_type_code = 'COLLISION')
     OR (UPPER(COALESCE(le.loss_cause_code, '')) <> 'COLLISION'
      AND cov.coverage_type_code = 'COMPREHENSIVE')
   )
-LEFT JOIN {db}.policy_coverage pc
+LEFT JOIN {qualify(db)}.policy_coverage pc
   ON pc.policy_id = f.policy_id
  AND pc.coverage_id = cov.coverage_id
  AND pc.is_active = TRUE
@@ -381,18 +392,18 @@ def fnol_routing_signals_sql(fnol_id: int | str, database: str) -> str:
     return f"""
 WITH
 inj AS (
-  SELECT COUNT(*) AS cnt FROM {db}.fnol_injury WHERE fnol_id = {fid}
+  SELECT COUNT(*) AS cnt FROM {qualify(db)}.fnol_injury WHERE fnol_id = {fid}
 ),
 tpv AS (
-  SELECT COUNT(*) AS cnt FROM {db}.fnol_third_party_vehicle WHERE fnol_id = {fid}
+  SELECT COUNT(*) AS cnt FROM {qualify(db)}.fnol_third_party_vehicle WHERE fnol_id = {fid}
 ),
 unl AS (
   SELECT COUNT(*) AS cnt
-  FROM {db}.fnol f
-  INNER JOIN {db}.loss_driver ld
+  FROM {qualify(db)}.fnol f
+  INNER JOIN {qualify(db)}.loss_driver ld
     ON ld.loss_event_id = f.loss_event_id
    AND ld.driver_role_code = 'INSURED_OPERATOR'
-  LEFT JOIN {db}.policy_driver pd
+  LEFT JOIN {qualify(db)}.policy_driver pd
     ON pd.policy_id = f.policy_id
    AND pd.driver_id = ld.driver_id
    AND pd.expiration_date IS NULL
@@ -416,7 +427,7 @@ def fnol_status_sql(fnol_id: int | str, database: str) -> str:
         "SELECT fnol_id, fnol_number, triage_status_code, claim_id, "
         "policy_id, insurable_object_id, loss_event_id, estimated_loss_amount, "
         "report_timestamp, intake_purpose_code "
-        f"FROM {db}.fnol WHERE fnol_id = {fid} LIMIT 1"
+        f"FROM {qualify(db)}.fnol WHERE fnol_id = {fid} LIMIT 1"
     )
 
 
@@ -425,13 +436,13 @@ def fnol_matching_coverage_sql(fnol_id: int | str, database: str) -> str:
     fid = parse_fnol_id(fnol_id)
     return f"""
 SELECT pc.policy_coverage_id, pc.deductible_amount, cov.coverage_type_code
-FROM {db}.fnol f
-INNER JOIN {db}.loss_event le ON le.loss_event_id = f.loss_event_id
-INNER JOIN {db}.policy_coverage pc
+FROM {qualify(db)}.fnol f
+INNER JOIN {qualify(db)}.loss_event le ON le.loss_event_id = f.loss_event_id
+INNER JOIN {qualify(db)}.policy_coverage pc
   ON pc.policy_id = f.policy_id
  AND pc.is_active = TRUE
  AND pc.expiration_date IS NULL
-INNER JOIN {db}.coverage cov ON cov.coverage_id = pc.coverage_id
+INNER JOIN {qualify(db)}.coverage cov ON cov.coverage_id = pc.coverage_id
  AND (
    (UPPER(COALESCE(le.loss_cause_code, '')) = 'COLLISION'
     AND cov.coverage_type_code = 'COLLISION')
@@ -452,7 +463,7 @@ def update_fnol_status_sql(
         f", claim_id = {int(claim_id)}" if claim_id is not None else ""
     )
     return (
-        f"UPDATE {db}.fnol SET triage_status_code = {sql_quote(status)}{claim_set} "
+        f"UPDATE {qualify(db)}.fnol SET triage_status_code = {sql_quote(status)}{claim_set} "
         f"WHERE fnol_id = {fid} "
         "AND UPPER(COALESCE(triage_status_code, '')) IN "
         "('OPEN', 'ADJUSTER_REVIEW')"
@@ -462,7 +473,7 @@ def update_fnol_status_sql(
 def fnol_policyholder_party_sql(policy_id: int, database: str) -> str:
     db = validate_ident(database, "database")
     return (
-        f"SELECT party_id FROM {db}.policy_party_role "
+        f"SELECT party_id FROM {qualify(db)}.policy_party_role "
         f"WHERE policy_id = {int(policy_id)} "
         "AND role_type_code = 'POLICYHOLDER' "
         "AND expiration_date IS NULL LIMIT 1"
@@ -472,7 +483,7 @@ def fnol_policyholder_party_sql(policy_id: int, database: str) -> str:
 def insert_converted_claim_role_sql(database: str, row: dict[str, Any]) -> str:
     db = validate_ident(database, "database")
     return (
-        f"INSERT INTO {db}.claim_party_role ("
+        f"INSERT INTO {qualify(db)}.claim_party_role ("
         "claim_party_role_id, claim_id, party_id, role_type_code, "
         "assigned_at, unassigned_at, is_current_assignment, created_at"
         ") VALUES ("
@@ -491,7 +502,7 @@ def insert_converted_claim_sql(database: str, row: dict[str, Any]) -> str:
     obj = row.get("insurable_object_id")
     obj_sql = "NULL" if obj in (None, "") else str(int(obj))
     return (
-        f"INSERT INTO {db}.claim ("
+        f"INSERT INTO {qualify(db)}.claim ("
         "claim_id, claim_number, loss_event_id, policy_id, insurable_object_id, "
         "policy_coverage_id, fnol_report_datetime, claim_status_code, "
         "fraudulent_claim_indicator, litigation_indicator, "
@@ -508,7 +519,7 @@ def insert_converted_reserve_sql(database: str, row: dict[str, Any]) -> str:
     db = validate_ident(database, "database")
     amount = row["amount"]
     return (
-        f"INSERT INTO {db}.claim_reserve ("
+        f"INSERT INTO {qualify(db)}.claim_reserve ("
         "claim_reserve_id, claim_id, reserve_status_code, currency_code, "
         "initial_loss_reserve_amount, revised_reserve_total_amount, "
         "is_current, last_updated_at, created_at"

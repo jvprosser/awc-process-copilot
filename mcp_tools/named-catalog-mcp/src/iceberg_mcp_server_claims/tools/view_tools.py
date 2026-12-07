@@ -10,7 +10,7 @@ import json
 import os
 from typing import Any, Callable
 
-from iceberg_mcp_server_claims.tools.claim_sql import validate_ident
+from iceberg_mcp_server_claims.tools.claim_sql import qualify, validate_ident
 
 QueryFn = Callable[[str], list[dict[str, Any]]]
 
@@ -39,7 +39,7 @@ def get_litigation_view(
 SELECT litigation_status_code, docket_number, venue_name,
        venue_country_subdivision_code, filed_date, served_date, closed_date,
        demand_amount, currency_code, created_at
-FROM {db}.litigation_case
+FROM {qualify(db)}.litigation_case
 WHERE claim_id = {cid}
 """.strip()
     try:
@@ -66,7 +66,7 @@ def get_bi_view(
 SELECT injury_severity_code, body_region_code, injury_description,
        treatment_start_date, treatment_end_date, ambulance_used_indicator,
        hospitalization_indicator, created_at
-FROM {db}.claim_injury
+FROM {qualify(db)}.claim_injury
 WHERE claim_id = {cid}
 """.strip()
     try:
@@ -92,7 +92,7 @@ def get_subrogation_view(
     sql = f"""
 SELECT subrogation_status_code, demand_amount, recovered_amount, currency_code,
        opened_date, closed_date, statute_limitations_date, created_at
-FROM {db}.subrogation_case
+FROM {qualify(db)}.subrogation_case
 WHERE claim_id = {cid}
 """.strip()
     try:
@@ -118,18 +118,18 @@ def get_pd_view(
     police_sql = f"""
 SELECT report_number, agency_name, report_datetime, report_date,
        citation_issued_indicator, narrative_summary, created_at
-FROM {db}.police_report
+FROM {qualify(db)}.police_report
 WHERE claim_id = {cid}
 """.strip()
     fault_sql = f"""
 SELECT insured_fault_percent, adverse_fault_percent, fault_basis_code,
        determination_status_code, determination_datetime, notes, created_at
-FROM {db}.fault_determination
+FROM {qualify(db)}.fault_determination
 WHERE claim_id = {cid}
 """.strip()
     intake_sql = f"""
 SELECT incident_report_number
-FROM {db}.claim_police_intake
+FROM {qualify(db)}.claim_police_intake
 WHERE claim_id = {cid}
   AND incident_report_number IS NOT NULL
   AND TRIM(incident_report_number) <> ''
@@ -138,7 +138,7 @@ LIMIT 1
 """.strip()
     sms_sql = f"""
 SELECT to_phone, body_text, created_at
-FROM {db}.claim_outbound_message
+FROM {qualify(db)}.claim_outbound_message
 WHERE claim_id = {cid}
   AND purpose_code = 'COLLECT_INCIDENT_REPORT_NUMBER'
 ORDER BY created_at DESC
@@ -185,10 +185,10 @@ SELECT ld.driver_role_code, ld.was_cited_indicator,
        ld.impairment_suspected_indicator, d.license_status_code,
        (pd.is_excluded_driver IS NOT NULL) AS listed_on_policy,
        COALESCE(pd.is_excluded_driver, FALSE) AS is_excluded_driver
-FROM {db}.loss_driver ld
-LEFT JOIN {db}.driver d ON d.driver_id = ld.driver_id
-INNER JOIN {db}.claim c ON c.claim_id = ld.claim_id
-LEFT JOIN {db}.policy_driver pd
+FROM {qualify(db)}.loss_driver ld
+LEFT JOIN {qualify(db)}.driver d ON d.driver_id = ld.driver_id
+INNER JOIN {qualify(db)}.claim c ON c.claim_id = ld.claim_id
+LEFT JOIN {qualify(db)}.policy_driver pd
   ON pd.policy_id = c.policy_id
  AND pd.driver_id = ld.driver_id
  AND pd.expiration_date IS NULL
@@ -198,14 +198,14 @@ WHERE ld.claim_id = {cid}
 SELECT c.claim_status_code, c.claim_number, p.policy_number,
        p.policy_status_code, p.effective_date, p.expiration_date,
        p.cancellation_date, le.loss_date
-FROM {db}.claim c
-INNER JOIN {db}.insurance_policy p ON p.policy_id = c.policy_id
-INNER JOIN {db}.loss_event le ON le.loss_event_id = c.loss_event_id
+FROM {qualify(db)}.claim c
+INNER JOIN {qualify(db)}.insurance_policy p ON p.policy_id = c.policy_id
+INNER JOIN {qualify(db)}.loss_event le ON le.loss_event_id = c.loss_event_id
 WHERE c.claim_id = {cid}
 """.strip()
     police_sql = f"""
 SELECT report_number, agency_name, narrative_summary
-FROM {db}.police_report
+FROM {qualify(db)}.police_report
 WHERE claim_id = {cid}
 """.strip()
     try:

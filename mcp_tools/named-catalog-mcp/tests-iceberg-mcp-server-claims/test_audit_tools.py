@@ -32,7 +32,7 @@ def test_insert_audit_event_sql_targets_main_table():
             "terminal": False,
         },
     )
-    assert "INSERT INTO car_insurance_claims.agent_run_audit" in sql
+    assert 'INSERT INTO "iceberg-base"."car_insurance_claims".agent_run_audit' in sql
     assert "branch_" not in sql
     assert "'r1'" in sql
 
