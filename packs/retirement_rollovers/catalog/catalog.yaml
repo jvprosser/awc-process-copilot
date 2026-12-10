@@ -1,6 +1,5 @@
-# Rollover fixture catalog for the Studio tool run_named_catalog.
-# Upload catalog/ and fixtures/ so /workflow_data/catalog/catalog.yaml
-# and /workflow_data/fixtures/ exist. Reads are JSON files. Writes do not touch Impala.
+# Rollover fixture catalog for entry-ops-mcp.
+# Reads are JSON files under fixtures/. Writes do not touch Trino.
 version: 1
 package: fixtures
 database: retirement_rollovers

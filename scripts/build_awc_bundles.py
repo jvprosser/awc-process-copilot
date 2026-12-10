@@ -1,7 +1,7 @@
-"""Copy pack files into both MCPB tool directories inside each agent bundle.
+"""Copy packs and entry-ops-core into the one MCPB tool directory in each bundle.
 
 Run from the repo root after editing packs/ or mcp_tools/. Do not edit the
-copies under agent_bundles/*/tools/*/packs.
+copies under agent_bundles/*/tools/.
 """
 
 from __future__ import annotations
@@ -12,11 +12,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLES = {
-    "claims-ops-agent": ("claims", "fnol"),
-    "underwriting-ops-agent": ("underwriting",),
-    "finserv-ops-agent": ("retirement_distributions", "retirement_rollovers"),
+    "claims-copilot": ("claims", "fnol"),
+    "underwriting-copilot": ("underwriting",),
+    "finserv-copilot": ("retirement_distributions", "retirement_rollovers"),
 }
-TOOLS = ("named-catalog-mcp", "entry-runtime-mcp")
+TOOLS = ("entry-ops-mcp",)
+STALE_TOOLS = ("named-catalog-mcp", "entry-runtime-mcp")
 SKIP = {"tests", "__pycache__", ".pytest_cache", ".venv"}
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 
@@ -87,6 +88,10 @@ def build() -> None:
     for bundle_name, pack_ids in BUNDLES.items():
         bundle = ROOT / "agent_bundles" / bundle_name
         bundle.mkdir(parents=True, exist_ok=True)
+        for stale in STALE_TOOLS:
+            leftover = bundle / "tools" / stale
+            if leftover.exists():
+                shutil.rmtree(leftover)
         for tool in TOOLS:
             tool_dir = _copy_tool(bundle, tool)
             _copy_packs(tool_dir, pack_ids)

@@ -1,7 +1,6 @@
-# Underwriting named catalog for the Studio tool run_named_catalog.
-# Upload this directory under Workflow Data so /workflow_data/catalog/catalog.yaml exists.
-# Handlers call iceberg-mcp-server-underwriting. claim_id is the numeric submission id (9200).
-# Do not upload fixtures/. MCP servers are unchanged. A label not listed here fails closed.
+# Underwriting named catalog for entry-ops-mcp.
+# Handlers live in iceberg_mcp_server_underwriting.tools. claim_id is the numeric submission id (9200).
+# A label not listed here fails closed.
 version: 1
 package: underwriting
 database: underwriting
@@ -22,6 +21,21 @@ reads:
     optional: [database, case_id, submission_id]
     summary: Senior underwriter referral context
     handler: get_senior_uw_referral_context
+  get_intake_view:
+    required: [claim_id]
+    optional: [database, case_id, submission_id]
+    summary: Intake completeness, applicant, class, and loss-history flags
+    handler: get_intake_view
+  get_risk_engineering_view:
+    required: [claim_id]
+    optional: [database, case_id, submission_id]
+    summary: Exposure, survey, loss-run, and hazard indicators
+    handler: get_risk_engineering_view
+  get_rating_view:
+    required: [claim_id]
+    optional: [database, case_id, submission_id]
+    summary: Coverages, rating factors, and straight-through bind signals
+    handler: get_rating_view
   list_underwriter_open_submissions:
     required: [party_id]
     optional: [database]
@@ -99,8 +113,3 @@ writes:
     optional: [database]
     summary: Delete audit rows for run_id
     handler: abandon_agent_audit_run
-  record_checkpoint_input:
-    required: [run_id, entry_id, checkpoint_key, response_value]
-    optional: [database, response_notes]
-    summary: Store one HITL checkpoint answer
-    handler: record_checkpoint_input

@@ -1,19 +1,39 @@
-"""First-match playbook probes (CEL, with YAML match/SELECT fallback) + actions."""
+"""First-match playbook probes (CEL, with YAML match/SELECT fallback) + actions.
+
+``routing_mode: parallel_lanes`` is opt-in. Omitted mode stays first-match and
+does not add a ``routing_mode`` key.
+"""
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from entry_ops_core.checkpoints import seed_checkpoints
+from entry_ops_core.checkpoints import get_allowed_checkpoints, seed_checkpoints
 from entry_ops_core.graph.cel_rules import eval_cel
 from entry_ops_core.graph.yaml_rules import eval_match, get_path
 from entry_ops_core.paths import default_playbook_path
 
 _LATER_NOTE = "Later playbook checks were not run."
 _DEFAULT_TITLE = "No earlier check assigned work"
+_MODES = {"first_match", "parallel_lanes"}
+_LANE_KEYS = (
+    "next_step",
+    "agent_role",
+    "coworker",
+    "write",
+    "task_type_code",
+    "allowed_tools",
+    "terminal",
+    "routing_summary",
+    "checkpoint_key",
+    "checkpoint_prompt",
+    "allowed_values",
+    "checkpoint_context",
+)
 
 
 def route_claim(
@@ -27,6 +47,10 @@ def route_claim(
         raise TypeError("route_claim expects a case JSON dict")
     playbook = _load_playbook(playbook_path)
     seed_checkpoints(case, playbook)
+    mode = _routing_mode(playbook)
+    if mode == "parallel_lanes":
+        _validate_parallel_playbook(playbook)
+        return _route_parallel(case, claim_id, playbook)
     if playbook.get("exception_probes"):
         return _route_with_exceptions(case, claim_id, playbook)
     priorities = list(playbook.get("priorities") or [])
@@ -135,6 +159,266 @@ def _route_with_exceptions(
         reason_text=_default_disposition_reason(case),
         case=case,
     )
+
+
+def _routing_mode(playbook: dict[str, Any]) -> str:
+    raw = playbook.get("routing_mode")
+    if raw is None or str(raw).strip() == "":
+        return "first_match"
+    mode = str(raw).strip()
+    if mode not in _MODES:
+        raise ValueError(
+            f"routing_mode must be first_match or parallel_lanes, got {mode!r}"
+        )
+    return mode
+
+
+def _validate_parallel_playbook(playbook: dict[str, Any]) -> None:
+    """Fail closed before any lane is evaluated."""
+    probes = playbook.get("probes") or {}
+    if not isinstance(probes, dict):
+        raise ValueError("probes must be a mapping")
+    lanes = playbook.get("lanes")
+    if not isinstance(lanes, dict) or not lanes:
+        raise ValueError("routing_mode parallel_lanes requires lanes")
+    if "blocking_priorities" in playbook and not isinstance(
+        playbook.get("blocking_priorities"), list
+    ):
+        raise ValueError("blocking_priorities must be a list")
+    if "exception_probes" in playbook and not isinstance(
+        playbook.get("exception_probes"), list
+    ):
+        raise ValueError("exception_probes must be a list")
+    owners: dict[str, str] = {}
+
+    def claim(probe_id: str, owner: str) -> None:
+        if probe_id not in probes:
+            raise ValueError(f"probe {probe_id} is not in probes")
+        if probe_id in owners:
+            raise ValueError(
+                f"probe {probe_id} is in more than one of exception_probes, "
+                "blocking_priorities, or lanes"
+            )
+        owners[probe_id] = owner
+
+    for probe_id in playbook.get("exception_probes") or []:
+        claim(str(probe_id), "exception_probes")
+    for probe_id in playbook.get("blocking_priorities") or []:
+        claim(str(probe_id), "blocking_priorities")
+    for lane_name, probe_ids in lanes.items():
+        if not isinstance(probe_ids, list) or not probe_ids:
+            raise ValueError(f"lane {lane_name} requires a probe list")
+        for probe_id in probe_ids:
+            claim(str(probe_id), f"lanes.{lane_name}")
+    for probe_id in playbook.get("priorities") or []:
+        if str(probe_id) not in owners:
+            raise ValueError(
+                f"probe {probe_id} is in priorities but missing from the "
+                "parallel_lanes partition"
+            )
+    get_allowed_checkpoints(playbook)
+
+
+def _route_parallel(
+    case: dict[str, Any],
+    claim_id: int | str,
+    playbook: dict[str, Any],
+) -> dict[str, Any]:
+    """Exceptions, then blocking stops, then one first-match per lane."""
+    exception_ids = [str(probe_id) for probe_id in (playbook.get("exception_probes") or [])]
+    blocking = [str(probe_id) for probe_id in (playbook.get("blocking_priorities") or [])]
+    lanes = playbook.get("lanes") or {}
+    lane_ids = [probe_id for ids in lanes.values() for probe_id in (str(item) for item in ids)]
+    early_blocking, late_blocking = _split_blocking(playbook, blocking, lane_ids)
+    disposition_ids = early_blocking + lane_ids + late_blocking
+    version = _playbook_version(playbook)
+
+    trace: list[dict[str, Any]] = []
+    found: list[dict[str, Any]] = []
+    for probe_id in exception_ids:
+        action, entry, probe_cfg = _eval_probe(case, playbook, probe_id)
+        trace.append(entry)
+        if action is not None:
+            found.append(_exception_item(case, probe_id, probe_cfg, action, entry))
+
+    if found:
+        for idx, probe_id in enumerate(disposition_ids):
+            action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id)
+            trace.append(entry)
+            if action is None:
+                continue
+            decision = _exception_decision(
+                claim_id,
+                playbook,
+                trace,
+                found,
+                action,
+                remaining=disposition_ids[idx + 1 :],
+                playbook_version=version,
+                case=case,
+            )
+            return _as_blocking(decision)
+        decision = _exception_decision(
+            claim_id,
+            playbook,
+            trace,
+            found,
+            playbook.get("default_action") or {},
+            remaining=[],
+            playbook_version=version,
+            case=case,
+        )
+        return _as_blocking(decision)
+
+    trace = []
+    blocked = _first_blocking(
+        case,
+        claim_id,
+        playbook,
+        early_blocking,
+        trace,
+        remaining=lane_ids + late_blocking,
+        version=version,
+    )
+    if blocked is not None:
+        return blocked
+
+    matched: list[tuple[str, str, dict[str, Any]]] = []
+    fallback_trace = list(trace)
+    for lane_name, probe_ids in lanes.items():
+        ids = [str(probe_id) for probe_id in probe_ids]
+        lane_trace: list[dict[str, Any]] = []
+        for idx, probe_id in enumerate(ids):
+            action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id)
+            lane_trace.append(entry)
+            fallback_trace.append(entry)
+            if action is None:
+                continue
+            decision = _decision(
+                claim_id,
+                action,
+                lane_trace,
+                remaining=ids[idx + 1 :],
+                terminal=bool(action.get("terminal")),
+                playbook_version=version,
+                case=case,
+            )
+            matched.append((str(lane_name), probe_id, decision))
+            break
+    if not matched:
+        blocked = _first_blocking(
+            case,
+            claim_id,
+            playbook,
+            late_blocking,
+            fallback_trace,
+            remaining=[],
+            version=version,
+        )
+        if blocked is not None:
+            return blocked
+        default = playbook.get("default_action") or {}
+        decision = _decision(
+            claim_id,
+            default,
+            fallback_trace,
+            remaining=[],
+            terminal=bool(default.get("terminal", True)),
+            playbook_version=version,
+            reason_text=_default_disposition_reason(case),
+            case=case,
+        )
+        return _as_parallel(decision, None, [])
+
+    active = [_lane_route(lane_name, probe_id, decision) for lane_name, probe_id, decision in matched]
+    return _as_parallel(matched[0][2], None, active)
+
+
+def _split_blocking(
+    playbook: dict[str, Any],
+    blocking: list[str],
+    lane_ids: list[str],
+) -> tuple[list[str], list[str]]:
+    """Keep a blocking probe that priorities places after the lanes behind them.
+
+    Straight-through bind is blocking, and it still loses to a survey, CAT
+    model, or senior referral that priorities lists first.
+    """
+    priorities = [str(probe_id) for probe_id in (playbook.get("priorities") or [])]
+    lane_set = set(lane_ids)
+    first_lane = next((idx for idx, probe_id in enumerate(priorities) if probe_id in lane_set), None)
+    if first_lane is None:
+        return blocking, []
+    before = set(priorities[:first_lane])
+    return (
+        [probe_id for probe_id in blocking if probe_id in before],
+        [probe_id for probe_id in blocking if probe_id not in before],
+    )
+
+
+def _first_blocking(
+    case: dict[str, Any],
+    claim_id: int | str,
+    playbook: dict[str, Any],
+    probe_ids: list[str],
+    trace: list[dict[str, Any]],
+    *,
+    remaining: list[str],
+    version: str | None,
+) -> dict[str, Any] | None:
+    for idx, probe_id in enumerate(probe_ids):
+        action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id)
+        trace.append(entry)
+        if action is None:
+            continue
+        decision = _decision(
+            claim_id,
+            action,
+            trace,
+            remaining=probe_ids[idx + 1 :] + remaining,
+            terminal=bool(action.get("terminal")),
+            playbook_version=version,
+            case=case,
+        )
+        return _as_blocking(decision)
+    return None
+
+
+def _eval_probe(
+    case: dict[str, Any],
+    playbook: dict[str, Any],
+    probe_id: str,
+) -> tuple[dict[str, Any] | None, dict[str, Any], dict[str, Any]]:
+    probe_cfg = (playbook.get("probes") or {})[probe_id]
+    form = str(probe_cfg.get("form") or "ASK").upper()
+    if str(probe_cfg.get("cel") or "").strip():
+        form = "ASK"
+    result = _exec_probe(case, probe_cfg, form)
+    action = _match_action(playbook, probe_id, form, result)
+    entry = _trace_entry(probe_id, probe_cfg, form, result, action is not None)
+    return action, entry, probe_cfg
+
+
+def _as_blocking(decision: dict[str, Any]) -> dict[str, Any]:
+    return _as_parallel(decision, copy.deepcopy(decision), [])
+
+
+def _as_parallel(
+    decision: dict[str, Any],
+    blocking_route: dict[str, Any] | None,
+    active_lanes: list[dict[str, Any]],
+) -> dict[str, Any]:
+    decision["routing_mode"] = "parallel_lanes"
+    decision["blocking_route"] = blocking_route
+    decision["active_lanes"] = active_lanes
+    return decision
+
+
+def _lane_route(lane_name: str, probe_id: str, decision: dict[str, Any]) -> dict[str, Any]:
+    route = {"lane": lane_name, "probe_id": probe_id}
+    for key in _LANE_KEYS:
+        route[key] = decision.get(key)
+    return route
 
 
 def _exception_item(

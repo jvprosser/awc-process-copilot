@@ -1,8 +1,8 @@
-# Finserv demo packs
+# Packs
 
-Same control plane as car-insurance claims: Orchestrator (no tools) → Intake Agent `run_named_catalog` → Studio `build_claim_graph` → `validate_claim_graph` → `route_claim` → one specialist Delegate. CEL probes + playbook decide the lane. The LLM does not decide hardship, RMD, or ERISA.
+Same control plane as car-insurance claims. The orchestrator calls `intake_and_route`. CEL probes and the playbook decide the lane. The LLM does not decide hardship, RMD, ERISA, or underwriting appetite.
 
-Do **not** move `ontology/` / `playbook/` at the repo root. Claim **402** still uses those assets.
+Claims and FNOL live in `packs/claims/` and `packs/fnol/`. This page covers the other packs. The server for all of them is `entry-ops-mcp`.
 
 | Pack | Demo | Cases |
 |---|---|---|
@@ -10,15 +10,19 @@ Do **not** move `ontology/` / `playbook/` at the repo root. Claim **402** still 
 | [`retirement_rollovers/`](retirement_rollovers/) | Document processing / ERISA | **8001** missing spousal consent → ERISA Review; **8002** complete direct rollover → Rollover Ops |
 | [`underwriting/`](underwriting/) | Submission appetite, inspection, referral, quote | **9100** prohibited class → decline; **9101** TIV `2000001` → inspection; **9103** TIV `1999999` → straight-through quote; **9102** survey, then flood referral after inspection |
 
-## Studio setup (one pack at a time)
+## Bundles
 
-Upload steps for Workflow Data are in each pack README (**Upload workflow data**).
+`scripts/build_awc_bundles.py` copies each pack into the matching copilot bundle. Do not edit `agent_bundles/*/tools/`.
 
-- **Distributions (live):** upload `catalog/` with the pack. `run_named_catalog` calls `iceberg-mcp-server-finserv` handlers. Impala database `retirement_distributions`. Do not upload `fixtures/`. The finserv MCP registration can stay.
-- **Underwriting (live):** upload `catalog/` with the pack. `run_named_catalog` calls `iceberg-mcp-server-underwriting` handlers. Impala database `underwriting`. Do not upload `fixtures/`. Studio `claim_id` is the numeric submission id (`9200`). The underwriting MCP registration can stay.
-- **Rollovers (fixtures):** upload `catalog/` and `fixtures/`. `run_named_catalog` reads those JSON files. No Impala and no `PACK_ROOT` on the tool.
+| Pack | Bundle | `pack_id` |
+|---|---|---|
+| Distributions | `agent_bundles/finserv-copilot` | `retirement_distributions` |
+| Rollovers | `agent_bundles/finserv-copilot` | `retirement_rollovers` |
+| Underwriting | `agent_bundles/underwriting-copilot` | `underwriting` |
 
-Primary customer prompt: intake **7002**. Probe/action chat prompts (claims + both packs): [`docs/probe-action-tests.md`](../docs/probe-action-tests.md).
+Distributions and underwriting use Trino (`retirement_distributions`, `underwriting`). Rollovers read `fixtures/` and do not open Trino. The catalog `claim_id` for a submission is the numeric id (`9200`).
+
+Primary customer prompt: intake **7002**. Probe/action chat prompts: [`docs/probe-action-tests.md`](../docs/probe-action-tests.md).
 
 ## What each directory and file is for
 
@@ -26,41 +30,37 @@ Each pack uses the same layout. Paths below are relative to `packs/<id>/` (for e
 
 ```text
 packs/<id>/
-  README.md                 # This pack’s demo script and Studio upload steps
-  pack.yaml                 # Pack identity + schema/playbook paths (Studio tools)
+  README.md                 # This pack’s cases and expected routes
+  pack.yaml                 # Pack identity + schema/playbook paths
   exemplars.yaml            # Cosine NL triage texts + dispatch
-  catalog/                  # run_named_catalog allow-list (upload with the pack)
+  catalog/                  # entry-ops-mcp allow-list
   ontology/                 # Case field schema JSON
   playbook/                 # Probe order, CEL, next_step, coworker / write
-  fixtures/                 # Canned MCP JSON (stand-in for Impala)
-  agents/                   # Name / Role / Backstory / Goal / Tools — configure in Agent Studio
+  fixtures/                 # Canned lake JSON (rollovers, and golden tests)
 ```
 
 | Path | Purpose | Who reads it |
 |---|---|---|
-| `README.md` | Cases, expected routes, Workflow Data upload, Studio prompts | Humans |
-| `pack.yaml` | Pack `id`, paths to schema/playbook/exemplars, `graph.builder: generic`, JSON field lists, optional catalog notes | Studio tools (`load_pack` / `build_case_graph` / `route_claim`) via Workflow Data |
-| `exemplars.yaml` | Unstructured phrases, `labels`, `dispatch` (coworker / `agent_role` / `next_step`) | Studio `pre_route_text` (Routing Agent). Advisory only; a `claim_id` still goes through structured intake |
-| `catalog/catalog.yaml` | Allow-list for Studio `run_named_catalog` (`package` selects finserv, underwriting, or fixtures) | That project's Workflow Data |
-| `ontology/*.json` | Case field schema (JSON, not Turtle) | `build_claim_graph` / humans |
-| `playbook/playbook.yaml` | Probe CEL `cel` + actions (`step`, `agent`, `coworker`, `write`, `lane`, tools) | `route_claim` |
-| `fixtures/<label>/<id>.json` | Fake lake payload for that named query and case | Rollover `run_named_catalog` when `package` is `fixtures`. Distributions and underwriting keep these as golden tests and do not upload them |
-| `agents/*.md` | Paste-ready Studio agents (Orchestrator, Intake Agent, specialists) | Humans → Agent Studio fields. Not uploaded to Workflow Data |
+| `README.md` | Cases and expected routes | Humans |
+| `pack.yaml` | Pack `id`, paths to schema/playbook/exemplars, `graph.builder: generic`, JSON field lists | `entry_ops_core.pack.load_pack` |
+| `exemplars.yaml` | Unstructured phrases, `labels`, `dispatch` | `pre_route_text`. Advisory only; an entry id still goes through `intake_and_route` |
+| `catalog/catalog.yaml` | Allow-list (`package` selects finserv, underwriting, or fixtures) | `entry_ops_core.named_catalog.execute` |
+| `ontology/*.json` | Case field schema (JSON, not Turtle) | The case builder |
+| `playbook/playbook.yaml` | Probe CEL + actions (`step`, `agent`, `coworker`, `write`, `lane`) | `route_entry` |
+| `fixtures/<label>/<id>.json` | Fake lake payload for that named query and case | Rollover catalog when `package` is `fixtures`. Distributions and underwriting keep these as golden tests |
 
-**Workflow Data (Studio tools)** needs: `pack.yaml`, `exemplars.yaml`, `ontology/`, `playbook/`, and `catalog/catalog.yaml`. Distributions and underwriting do not upload `fixtures/`. Rollovers upload `fixtures/` as well.
-**Do not** upload `agents/` (paste those).
-**MCP** registrations can stay so a project can detach `run_named_catalog` and go back to `run_named_query`. See [`docs/finserv-pattern-pack-status.md`](../docs/finserv-pattern-pack-status.md).
+Sub-agent prompts are `agent_bundles/<bundle>/agents/`, not inside the pack. The build script does not copy a pack `agents/` directory.
 
 ### `pack.yaml` fields (short)
 
 | Field | Meaning |
 |---|---|
 | `id` | Pack name (`retirement_distributions`, `retirement_rollovers`) |
-| `case_id_param` | Still `claim_id` so Studio tools stay unchanged |
+| `case_id_param` | Still `claim_id` so catalog labels stay unchanged |
 | `graph.builder` | `generic` → `build_case_graph`; claims 402 uses the triangle builder instead |
 | `graph.case_class` | Label on the case JSON (`DistributionRequest`, `RolloverRequest`) |
 | `graph.literals` / `booleans` | Spine/signal JSON keys copied onto the case document |
-| `catalog` | Label notes. Distributions: live MCP `iceberg-mcp-server-finserv`. Underwriting: live MCP `iceberg-mcp-server-underwriting`. Fixture dirs remain golden for tests. |
+| `catalog` | Label notes. Distributions and underwriting run through `entry-ops-mcp` against Trino. Fixture dirs remain golden for tests. |
 
 ### Fixture folders
 
@@ -86,4 +86,4 @@ Each subdirectory matches one catalog **label**. The filename is the case id.
 | `fixtures/get_rollover_routing_signals/` | `get_rollover_routing_signals` | Spousal consent / missing-docs flags |
 | `fixtures/get_erisa_review_view/` | `get_erisa_review_view` | Post-route view for ERISA Review (**8001**) |
 
-Writes (`write_audit_event`, `promote_audit_run`) have no fixture files; when pack fixtures load, MCP stubs those as `{ "ok": true, "fixture": true }` (no Impala INSERT).
+Writes (`write_audit_event`, `promote_audit_run`) have no fixture files. A rollover `fixture_write` label returns `{ "ok": true, "fixture": true }` and does not open Trino.

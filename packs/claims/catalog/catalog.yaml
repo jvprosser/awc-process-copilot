@@ -1,4 +1,4 @@
-# Claims catalog. SQL files are Trino ANSI. Handlers run in named-catalog-mcp.
+# Claims catalog. SQL files are Trino ANSI. Handlers run in entry-ops-mcp.
 version: 1
 package: claims
 database: car_insurance_claims
@@ -146,14 +146,3 @@ writes:
     - database
     summary: Set claim_status_code DENIED
     handler: deny_claim
-  record_checkpoint_input:
-    required:
-    - run_id
-    - entry_id
-    - checkpoint_key
-    - response_value
-    optional:
-    - database
-    - response_notes
-    summary: Store one HITL checkpoint answer
-    handler: record_checkpoint_input

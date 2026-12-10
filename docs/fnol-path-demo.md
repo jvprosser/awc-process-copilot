@@ -3,7 +3,7 @@
 Lake resets below are Trino ANSI SQL against `"iceberg-base"."car_insurance_claims"`. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
 
 
-Repeatable Agent Studio demo of first-notice triage. A notice is **not** a claim. Seed **88** is Marcus Vance / `PA-9018442-01` / RAV4 garage scrape: active policy, listed vehicle, collision covered, no injury or third party, estimated 450 vs 1000 deductible, `RECORD_ONLY_NOTIFICATION`. First match is **F6** `ConvertFnolToIncidentOnly`.
+Repeatable demo of first-notice triage with the `claims-copilot` bundle. A notice is **not** a claim. Seed **88** is Marcus Vance / `PA-9018442-01` / RAV4 garage scrape: active policy, listed vehicle, collision covered, no injury or third party, estimated 450 vs 1000 deductible, `RECORD_ONLY_NOTIFICATION`. First match is **F6** `ConvertFnolToIncidentOnly`.
 
 Leave **401** / **402** / **403** / **404** rows alone.
 
@@ -25,12 +25,11 @@ Coworker Roles must be exactly `FNOL Agent`, `Deny Agent`, or `Human Review Agen
 
 ## 0. One-time setup
 
-1. Claims MCP on **0.8.0** (`INS_CLAIMS_MCP_V14`). Restart `iceberg-mcp-server-claims`.
-2. Operator chat: `Call get_server_info once and stop.` Expect `INS_CLAIMS_MCP_V14` / **`0.8.0`**.
-3. Operator chat: `Call list_named_queries once and stop.` Must include `get_fnol_spine`, `get_fnol_routing_signals`, `deny_fnol`, `close_fnol_incident_only`, `convert_fnol_to_claim`, `review_fnol`.
-4. Workflow Data includes the playbook with **F0–F7** before R0.1.
-5. Same Crew, Roles **exactly**: `Intake Agent`, `FNOL Agent`, `Deny Agent`, `Human Review Agent`, and `PD Claims Agent` for convert-then-PD. Re-paste Orchestrator, Deny, Human Review, FNOL, and PD Goals from `agent_studio/studio_tools/agents/`.
-6. In Trino, create FNOL tables if they do not exist, then seed 88. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_iceberg.sql`](../ddl/trino_iceberg/car_insurance_claims_iceberg.sql) then [`car_insurance_claims_seed_data.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_data.sql). Already-loaded lake:
+1. Use `agent_bundles/claims-copilot`. Its only MCP server is `entry-ops-mcp`. FNOL intake is `intake_and_route` with `pack_id` `fnol` and `entry_type` `fnol`.
+2. Operator check, from a specialist that has `run_named_query`: `op` `list`, `pack_id` `fnol`. The list must include `get_fnol_spine`, `get_fnol_routing_signals`, `deny_fnol`, `close_fnol_incident_only`, `convert_fnol_to_claim`, and `review_fnol`.
+3. `packs/fnol/playbook/playbook.yaml` has **F0–F7** before the claims probes.
+4. Sub-agents: `fnol-agent`, `deny-agent`, `human-review-agent`, and `pd-claims-agent` for convert-then-PD. Prompts are `agent_bundles/claims-copilot/agents/`.
+5. In Trino, create FNOL tables if they do not exist, then seed 88. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_iceberg.sql`](../ddl/trino_iceberg/car_insurance_claims_iceberg.sql) then [`car_insurance_claims_seed_data.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_data.sql). Already-loaded lake:
 
 ```sql
 -- tables

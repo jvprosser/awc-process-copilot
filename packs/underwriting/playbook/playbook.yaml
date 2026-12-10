@@ -4,6 +4,7 @@
 # NOTE: do not use YAML key `on:` — in YAML 1.1 it is a boolean synonym for true.
 
 version: "2.10.0"
+routing_mode: parallel_lanes
 schema_relpath: ontology/submissions.json
 
 # R0.1 is a hard stop. P0C–P0T are all scored. Any hit goes to one review
@@ -23,6 +24,8 @@ schema_relpath: ontology/submissions.json
 #   P30 high value or construction, P31 protection class
 #   P40 straight-through bind
 # Unmatched files fall through to manual triage.
+# parallel_lanes scores exception_probes, then blocking_priorities, then
+# risk_engineering and senior_uw. priorities is not the walk order in that mode.
 priorities:
   - R0.1
   - P0C_LOW_OCR_CONFIDENCE
@@ -61,6 +64,23 @@ exception_review:
   tools: [write_audit_event]
   terminal: true
   letter_on_request: false
+
+blocking_priorities:
+  - R0.1
+  - P00_PROHIBITED_CLASS_CODE
+  - P01_SANCTIONS_AND_OFAC_FLAG
+  - P02_EXCESSIVE_LOSS_FREQUENCY
+  - U0_ASSIGN_UNDERWRITER
+  - P10_SIU_HIGH_RISK_TRIGGER
+  - P40_ELIGIBLE_FOR_CLEAN_AUTO_BIND
+
+lanes:
+  risk_engineering:
+    - P20_HIGH_TIV_REQUIRES_RISK_ENGINEERING
+    - P21_COASTAL_CONVECTIVE_CAT_MODEL_MISSING
+  senior_uw:
+    - P30_HIGH_VALUE_OR_NON_STANDARD_CONSTRUCTION
+    - P31_SUBSTANDARD_PROTECTION_CLASS
 
 probes:
   R0.1:

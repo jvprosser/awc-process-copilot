@@ -379,6 +379,39 @@ def test_submission_9107_assign_then_bind(monkeypatch):
     assert owned["checks"][-1]["probe_id"] == "P40_ELIGIBLE_FOR_CLEAN_AUTO_BIND"
 
 
+def test_high_tiv_without_survey_opens_both_lanes(monkeypatch):
+    signals = _payload("get_submission_routing_signals", "9106")
+    signals["signals"]["has_survey_on_file"] = False
+    _, decision = _route_case(monkeypatch, "9106", signals=signals)
+    assert decision["routing_mode"] == "parallel_lanes"
+    assert decision["blocking_route"] is None
+    assert [lane["lane"] for lane in decision["active_lanes"]] == [
+        "risk_engineering",
+        "senior_uw",
+    ]
+    assert [lane["probe_id"] for lane in decision["active_lanes"]] == [
+        "P20_HIGH_TIV_REQUIRES_RISK_ENGINEERING",
+        "P30_HIGH_VALUE_OR_NON_STANDARD_CONSTRUCTION",
+    ]
+    assert decision["next_step"] == "ORDER_RISK_ENGINEERING_SURVEY"
+    assert decision["coworker"] == "Risk Engineering Specialist"
+    assert decision["write"] == "write_data_enrichment_request"
+    assert decision["checks"][-1]["probe_id"] == "P20_HIGH_TIV_REQUIRES_RISK_ENGINEERING"
+
+
+def test_ocr_and_high_tiv_stays_a_blocking_exception(monkeypatch):
+    signals = _payload("get_submission_routing_signals", "9104")
+    signals["signals"]["ocr_document_present"] = True
+    signals["signals"]["min_ocr_confidence"] = 0.5
+    _, decision = _route_case(monkeypatch, "9104", signals=signals)
+    assert decision["routing_mode"] == "parallel_lanes"
+    assert decision["next_step"] == "RESOLVE_DOCUMENT_EXCEPTIONS"
+    assert decision["coworker"] == "Underwriting Review Agent"
+    assert decision["active_lanes"] == []
+    assert decision["blocking_route"]["next_step"] == "RESOLVE_DOCUMENT_EXCEPTIONS"
+    assert decision["disposition"]["next_step"] == "ORDER_RISK_ENGINEERING_SURVEY"
+
+
 def test_wind_tier_orders_cat_model(monkeypatch):
     signals = _payload("get_submission_routing_signals", "9107")
     signals["signals"]["has_underwriter"] = True

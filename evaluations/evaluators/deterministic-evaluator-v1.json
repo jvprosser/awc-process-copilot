@@ -12,11 +12,7 @@
       "match": "Ordered subsequence",
       "required": true,
       "sequence": [
-        "run_named_query",
-        "run_named_query",
-        "build_entry_graph",
-        "validate_entry_graph",
-        "route_entry"
+        "entry-ops-mcp__intake_and_route"
       ]
     },
     {

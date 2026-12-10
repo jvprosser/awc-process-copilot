@@ -63,10 +63,10 @@ graph:
     - tenant_roster_present
     - tenant_roster_needs_review
 catalog:
-  mcp: iceberg-mcp-server-underwriting
+  mcp: entry-ops-mcp
   database: underwriting
   fixture_writes: false
-  notes: Labels compiled in iceberg-mcp-server-underwriting. fixtures/ remain golden for agent_studio/tests/test_underwriting_pack.py. Studio claim_id is the numeric submission id (9200).
+  notes: Labels run through entry-ops-mcp. fixtures/ remain golden for packages/entry-ops-core tests. entry_id is the numeric submission id (9200).
   reads:
     get_submission_spine:
       required: [claim_id]

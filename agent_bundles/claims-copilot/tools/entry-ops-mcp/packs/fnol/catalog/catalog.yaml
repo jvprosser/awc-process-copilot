@@ -1,0 +1,56 @@
+# FNOL catalog. get_fnol_routing_signals stays a handler (two queries).
+version: 1
+package: fnol
+database: car_insurance_claims
+reads:
+  get_fnol_spine:
+    required:
+    - fnol_id
+    optional:
+    - database
+    - claim_id
+    - entry_id
+    summary: FNOL notice spine (collision coverage, not every deductible)
+    sql: sql/get_fnol_spine.sql
+    shape: fnol_spine
+    binds: [fnol_id]
+  get_fnol_routing_signals:
+    required:
+    - fnol_id
+    optional:
+    - database
+    summary: FNOL injury, third party, listed asset, peril, deductible
+    handler: get_fnol_routing_signals
+writes:
+  deny_fnol:
+    required:
+    - run_id
+    - event_json
+    optional:
+    - database
+    summary: Set fnol.triage_status_code DENIED
+    handler: deny_fnol
+  close_fnol_incident_only:
+    required:
+    - run_id
+    - event_json
+    optional:
+    - database
+    summary: Set fnol.triage_status_code INCIDENT_ONLY
+    handler: close_fnol_incident_only
+  convert_fnol_to_claim:
+    required:
+    - run_id
+    - event_json
+    optional:
+    - database
+    summary: Insert claim 80000+fnol_id, insured and adjuster roles, optional reserve
+    handler: convert_fnol_to_claim
+  review_fnol:
+    required:
+    - run_id
+    - event_json
+    optional:
+    - database
+    summary: Set fnol.triage_status_code ADJUSTER_REVIEW
+    handler: review_fnol

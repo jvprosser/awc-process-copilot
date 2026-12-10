@@ -43,7 +43,7 @@ Named Iceberg catalog, structured intake, specialists, `car_insurance_claims.age
 
 **Success:** a steward (or Intake Agent) can show “this Iceberg table *is* ontology Claim” in Atlas without label hacks.
 
-Facade stubs already exist in `agent_studio/src/ins_claims_agent/mcp_facade/atlas_client.py`.
+Facade stubs live in `packages/entry-ops-core/src/entry_ops_core/mcp_facade/atlas_client.py`.
 
 ### Phase B — Ranger (enforcement)
 

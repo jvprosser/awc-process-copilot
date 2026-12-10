@@ -1,0 +1,37 @@
+{
+  "specVersion": "1.2.0",
+  "egressRules": [
+    {"host": "${user_config.trino_host}"},
+    {"host": "pypi.org"},
+    {"host": "files.pythonhosted.org"}
+  ],
+  "mcpServers": [
+    {
+      "name": "entry-ops-mcp",
+      "tools": [
+        "intake_and_route",
+        "record_checkpoint_and_route",
+        "pre_route_text",
+        "list_open_entries",
+        "run_named_query",
+        "run_named_write",
+        "save_entry_artifact"
+      ]
+    }
+  ],
+  "user_config": {
+    "knox_jwt": {"type": "string", "sensitive": true},
+    "trino_host": {"type": "string", "sensitive": false},
+    "trino_catalog": {"type": "string", "sensitive": false},
+    "trino_jwt_audience": {"type": "string", "sensitive": false}
+  },
+  "permissions": [
+    {"action": "allow", "tool": "entry-ops-mcp__intake_and_route"},
+    {"action": "ask", "tool": "entry-ops-mcp__record_checkpoint_and_route"},
+    {"action": "allow", "tool": "entry-ops-mcp__pre_route_text"},
+    {"action": "allow", "tool": "entry-ops-mcp__list_open_entries"},
+    {"action": "allow", "tool": "entry-ops-mcp__run_named_query"},
+    {"action": "ask", "tool": "entry-ops-mcp__run_named_write"},
+    {"action": "allow", "tool": "entry-ops-mcp__save_entry_artifact"}
+  ]
+}

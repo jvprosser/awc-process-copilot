@@ -6,7 +6,7 @@ Copy-paste this final engineering handoff directly to Grok.
 
 ## Scope & Current Baseline
 
-The 3-bundle split (`claims-ops-agent`, `underwriting-ops-agent`, `finserv-ops-agent`) and test-set split (`evaluations/test_sets/claims-ops.json`, `underwriting-ops.json`) are **complete—do not redo them**. `adjuster_gui/` is already removed. Execute the three workstreams below in order.
+The 3-bundle split (`claims-copilot`, `underwriting-copilot`, `finserv-copilot`) and test-set split (`evaluations/test_sets/claims-ops.json`, `underwriting-ops.json`) are **complete—do not redo them**. `adjuster_gui/` is already removed. Execute the three workstreams below in order.
 
 ---
 
@@ -22,7 +22,7 @@ The 3-bundle split (`claims-ops-agent`, `underwriting-ops-agent`, `finserv-ops-a
 
 
 2. **Wire `trino_host` end-to-end (reuse existing `config.json` key):**
-* In each bundle's `mcp.json` (`claims-ops-agent`, `underwriting-ops-agent`, `finserv-ops-agent`), add `"trino_host": "${user_config.trino_host}"` alongside `knox_jwt` and `trino_jwt_audience`.
+* In each bundle's `mcp.json` (`claims-copilot`, `underwriting-copilot`, `finserv-copilot`), add `"trino_host": "${user_config.trino_host}"` alongside `knox_jwt` and `trino_jwt_audience`.
 * In `mcp_tools/named-catalog-mcp/manifest.json`, map `"TRINO_HOST": "${user_config.trino_host}"`.
 * Keep `TRINO_PORT` (`443`) and `TRINO_HTTP_SCHEME` (`https`) as optional manifest defaults (already defaulted in `connect()`), not required prompts.
 
@@ -93,4 +93,4 @@ Run and report exact pass/fail counts for:
 * Assert `agent_run_audit` and `agent_run_evidence` exist in all three schemas and underwriting seeds `9100`–`9107` are present.
 
 
-4. **Bundle build:** Confirm `scripts/build_awc_bundles.py` builds all three `.tar.gz` archives (`claims-ops-agent`, `underwriting-ops-agent`, `finserv-ops-agent`) cleanly and each is `<= 64 MiB`.
+4. **Bundle build:** Confirm `scripts/build_awc_bundles.py` builds all three `.tar.gz` archives (`claims-copilot`, `underwriting-copilot`, `finserv-copilot`) cleanly and each is `<= 64 MiB`.

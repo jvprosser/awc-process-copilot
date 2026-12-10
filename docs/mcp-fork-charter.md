@@ -1,8 +1,9 @@
 # MCP Fork Charter
 
-**Status:** Draft for Phase 1  
+**Status:** Superseded. The Impala forks were absorbed into `mcp_tools/entry-ops-mcp`. `mcp_forks/` is gone. The live server is `entry-ops-mcp` (Trino, Knox JWT). Handler code is `mcp_tools/entry-ops-mcp/src/iceberg_mcp_server_{claims,finserv,underwriting}/tools/`. Catalogs are `packs/*/catalog/catalog.yaml`.
+
 **Date:** 2026-08-03  
-**Program:** Car insurance claims semantic layer (Cloudera Agent Studio) — manager agent as NL interface; deterministic SPARQL/playbook routing
+**Program:** Car insurance claims semantic layer — historical Agent Studio charter. The text below describes that fork plan, not the current layout.
 
 ## Purpose
 

@@ -1,10 +1,10 @@
 # Probe / action test prompts
 
-One chat per playbook **probe → action** pair. Chat the **Orchestrator** as a claims handler: one sentence and a claim id. Do not mention tools, catalog labels, `run_id`, or probe ids. Orchestrator Delegates Observation `coworker` (playbook YAML); the specialist Goal owns the write. Pass = `route_claim` returns the expected `next_step`, `agent_role`, `coworker`, `write`, `routing_reason`, and `checks`. Probe ids remain in the JSON for audit.
+One chat per playbook **probe → action** pair. Chat the **orchestrator** as a claims handler: one sentence and a claim id. Do not mention tools, catalog labels, `run_id`, or probe ids. The orchestrator calls `task` for the sub-agent that matches playbook `coworker`; the specialist prompt owns the write. Pass = `intake_and_route` returns the expected `next_step`, `agent_role`, `coworker`, `write`, `routing_summary`, and `checks`. Probe ids remain in `reason_probe_ids` for audit.
 
 First-match-wins: a later probe only fires if every earlier action’s `when` failed. You cannot test `R1.4` on claim **402**; litigation (`R1.2b` discovery aging) wins first.
 
-Specialist work runs only if that playbook `coworker` has been configured in Agent Studio. Otherwise Orchestrator Final Answers the route JSON (`SiuAgent`, `SettlementAgent`, `DataQualityAgent`, and `HumanReviewOrWait` have no `coworker`). `HumanCitationReview` maps to Human Review Agent; deny steps map to Deny Agent.
+Specialist work runs only if that playbook `coworker` has a file under `agent_bundles/claims-copilot/agents/`. Otherwise the orchestrator replies with `routing_summary` (`SiuAgent`, `SettlementAgent`, `DataQualityAgent`, and `HumanReviewOrWait` have no sub-agent). `HumanCitationReview` maps to `human-review-agent`; deny steps map to `deny-agent`.
 
 Citation is **not** auto-deny. Narrative is **not** a YAML probe. `R6.1` is the coded unlawful-operation exclusion (impairment or license `SUSPENDED`/`REVOKED`/`UNLICENSED`).
 
@@ -19,13 +19,13 @@ Citation is **not** auto-deny. Narrative is **not** a YAML probe. `R6.1` is the 
 | My open claims | `What are my current open claims?` |
 | Draft the recommended letter | `Please write the recommended letter for claim <ID>.` |
 
-Offline (no Studio): `cd agent_studio && pytest tests/test_route_claim.py tests/test_packs.py`.
+Offline: `cd packages/entry-ops-core && pytest tests/test_route_claim.py tests/test_packs.py`.
 
 ---
 
 ## Claims (`playbook/playbook.yaml`)
 
-Studio project: live Impala catalog, Workflow Data = repo `ontology/` + `playbook/`. Proven e2e: **402** (Litigation), **403** (Closeout). Seed **401** is PD / subro. Seed **404** is deny (`PA-1003`). Seed **FNOL 88** is RECORD_ONLY STP. Repeatable PD demo: [pd-path-demo.md](pd-path-demo.md). Repeatable DENIED demo: [deny-path-demo.md](deny-path-demo.md). Repeatable FNOL demo: [fnol-path-demo.md](fnol-path-demo.md). Snapshot-by-snapshot PD path (case JSON → `next_step`): [architecture.md — typical PD path](architecture.md#typical-pd-path-separate-calls).
+Bundle: `agent_bundles/claims-copilot`. Playbook and schema: `packs/claims/` and `packs/fnol/`. Proven e2e: **402** (Litigation), **403** (Closeout). Seed **401** is PD / subro. Seed **404** is deny (`PA-1003`). Seed **FNOL 88** is RECORD_ONLY STP. Repeatable PD demo: [pd-path-demo.md](pd-path-demo.md). Repeatable DENIED demo: [deny-path-demo.md](deny-path-demo.md). Repeatable FNOL demo: [fnol-path-demo.md](fnol-path-demo.md). Snapshot-by-snapshot PD path (case JSON → `next_step`): [architecture.md — typical PD path](architecture.md#typical-pd-path-separate-calls).
 
 | Probe | When | `next_step` / `agent_role` / lane | How to fire | Studio id |
 |---|---|---|---|---|
@@ -202,7 +202,7 @@ Pass = `save_claim_letter` returns `status=success` and `claim_402_letter.txt` i
 What's the status of claim 999501?
 ```
 
-Expect `SiuInvestigation` / `SiuAgent` / SIU (R5.1). SiuAgent is not configured in Agent Studio — route JSON is enough. Studio needs a database record with SIU/fraud suspected and no litigation/CLOSED. Offline: `pytest tests/test_route_claim.py::test_route_siu_suspected`.
+Expect `SiuInvestigation` / `SiuAgent` / SIU (R5.1). There is no SIU sub-agent — `routing_summary` is enough. The lake needs a record with SIU/fraud suspected and no litigation/CLOSED. Offline: `pytest tests/test_route_claim.py::test_route_siu_suspected` from `packages/entry-ops-core`.
 
 ### R2.3 ASK_TRUE — AssignAdjuster
 
@@ -258,7 +258,7 @@ Expect `CaptureInjuryDetails` / `BiClaimsAgent` (R2.5). Needs BI_LIABILITY cover
 What's the status of claim 999302?
 ```
 
-Expect `FollowUpOffer` / `SettlementAgent` (R3.2). SettlementAgent is not configured in Agent Studio — route JSON is enough. Offline: `pytest tests/test_route_claim.py::test_route_unresolved_offer`.
+Expect `FollowUpOffer` / `SettlementAgent` (R3.2). There is no settlement sub-agent — `routing_summary` is enough. Offline: `pytest tests/test_route_claim.py::test_route_unresolved_offer` from `packages/entry-ops-core`.
 
 ### R3.4 ASK_TRUE — IssuePayment
 
@@ -312,7 +312,7 @@ Expect `HumanReviewOrWait` / `HumanReviewAgent`, terminal. Needs a valid triangl
 
 ## Distributions (`packs/retirement_distributions/playbook/playbook.yaml`)
 
-Separate Studio project. Fixture cases: **7001**, **7002**, **7003**, **7011–7017**. MCP identity `INS_FINSERV_MCP_V4` (see [finserv-pattern-pack-status.md](finserv-pattern-pack-status.md)). Crew Roles must exist for Exception Queue, Client Communications, and Compliance Ops.
+Bundle: `agent_bundles/finserv-copilot`. Cases: **7001**, **7002**, **7003**, **7011–7017**. Intake is `intake_and_route` with `pack_id` `retirement_distributions`. Sub-agents are the files in that bundle's `agents/`.
 
 | Probe | When | `next_step` / `agent_role` / `coworker` | Studio id |
 |---|---|---|---|
@@ -438,7 +438,7 @@ Expect `ProcessDistribution` / `DistributionOpsAgent`. Offline: `pytest tests/te
 
 ## Rollovers (`packs/retirement_rollovers/playbook/playbook.yaml`)
 
-Separate Studio project. Fixture cases: **8001**, **8002**.
+Same `finserv-copilot` bundle. Fixture cases: **8001**, **8002**. Intake uses `pack_id` `retirement_rollovers`. No Trino.
 
 | Probe | When | `next_step` / `agent_role` / `coworker` | Studio id |
 |---|---|---|---|

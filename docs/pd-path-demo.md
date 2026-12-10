@@ -3,7 +3,7 @@
 Lake resets below are Trino ANSI SQL against `"iceberg-base"."car_insurance_claims"`. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
 
 
-Repeatable Agent Studio demo of the property-damage probes on seed **401**. Orchestrator chats, with Trino between them. The crew does **not** walk FNOL → payout in one run. Each **user message** classifies the current lake snapshot (Intake Agent always re-calls `get_claim_routing_signals`). A new message in the same chat is enough; a new chat also works.
+Repeatable demo of the property-damage probes on seed **401** with the `claims-copilot` bundle. Orchestrator chats, with Trino between them. The run does **not** walk FNOL → payout in one turn. Each **user message** classifies the current lake snapshot (`intake_and_route` re-reads routing signals). A new message in the same chat is enough; a new chat also works.
 
 FNOL convert then PD uses claim **80088**, not 401. Runbook: [fnol-path-demo.md](fnol-path-demo.md#3-convert-then-pd-claim-80088). Leave **401** rows alone for this 401 path.
 
@@ -27,13 +27,12 @@ Coworker Role must be exactly `PD Claims Agent`. Playbook `agent_role` is `PdCla
 
 Skip if already done this session. These checks are for the operator, not the handler chats below.
 
-1. Claims MCP on **0.5.0** or later (`INS_CLAIMS_MCP_V11`). Studio `uvx` from GitHub `main` only sees `has_collect_incident_sms` after that commit is on the remote.
-2. Restart `iceberg-mcp-server-claims`.
-3. Operator chat: `Call get_server_info once and stop.` Expect `INS_CLAIMS_MCP_V11` / **`0.5.0`** or newer.
-4. Operator chat: `Call list_named_queries once and stop.` Must include `get_pd_view` and `create_pd_task`.
-5. Workflow Data includes the playbook with **R2.0** `CollectIncidentReportNumber` then **R2.0b** `WaitForIncidentNumber` before R2.1.
-6. Same Crew, Roles **exactly**: `Intake Agent`, `PD Claims Agent`. Re-paste Orchestrator Goal from [`agent_studio/studio_tools/agents/orchestrator_agent.md`](../agent_studio/studio_tools/agents/orchestrator_agent.md). Paste [`pd_claims_agent.md`](../agent_studio/studio_tools/agents/pd_claims_agent.md). Attach MCP on the PD agent. The collect SMS is saved when `sms_written` is true. The police-report letter is written on `RequestPoliceReport` from the incident number. If the intake agent is still Role `Manager agent`, rename it — see [`manager_agent.md`](../agent_studio/studio_tools/agents/manager_agent.md) Studio cutover.
-7. In Trino, create intake / SMS tables and add `pd_task.incident_report_number` if they do not exist. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_iceberg.sql`](../ddl/trino_iceberg/car_insurance_claims_iceberg.sql). Already-loaded lake: run [`ddl/trino_iceberg/car_insurance_claims_pd_intake.sql`](../ddl/trino_iceberg/car_insurance_claims_pd_intake.sql). If `pd_task` itself is missing, use this shape (then re-run the additive file for the extra column):
+1. Use `agent_bundles/claims-copilot`. Its only MCP server is `entry-ops-mcp`. Rebuild with `scripts/build_awc_bundles.py` after pack or tool edits.
+2. The orchestrator calls `intake_and_route` (`pack_id` `claims`, `entry_type` `claim`). It does not call `run_named_query`.
+3. Operator check, from a specialist that has `run_named_query`: `op` `list`, `pack_id` `claims`. The list must include `get_pd_view` and `create_pd_task`.
+4. `packs/claims/playbook/playbook.yaml` has **R2.0** `CollectIncidentReportNumber` then **R2.0b** `WaitForIncidentNumber` before R2.1.
+5. The PD sub-agent is `agent_bundles/claims-copilot/agents/pd-claims-agent.md`. It may call `run_named_query`, `run_named_write`, and `save_entry_artifact`. The collect SMS is saved when `sms_written` is true. The police-report letter is written on `RequestPoliceReport` from the incident number.
+6. In Trino, create intake / SMS tables and add `pd_task.incident_report_number` if they do not exist. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_iceberg.sql`](../ddl/trino_iceberg/car_insurance_claims_iceberg.sql). Already-loaded lake: run [`ddl/trino_iceberg/car_insurance_claims_pd_intake.sql`](../ddl/trino_iceberg/car_insurance_claims_pd_intake.sql). If `pd_task` itself is missing, use this shape (then re-run the additive file for the extra column):
 
 ```sql
 CREATE TABLE IF NOT EXISTS "iceberg-base"."car_insurance_claims".pd_task (

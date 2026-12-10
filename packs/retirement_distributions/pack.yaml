@@ -28,10 +28,10 @@ graph:
     - spousal_consent_verified
     - has_active_qdro_hold
 catalog:
-  mcp: iceberg-mcp-server-finserv
+  mcp: entry-ops-mcp
   database: retirement_distributions
   fixture_writes: false
-  notes: Labels compiled in iceberg-mcp-server-finserv. fixtures/ remain golden for agent_studio/tests/test_packs.py.
+  notes: Labels run through entry-ops-mcp. fixtures/ remain golden for packages/entry-ops-core tests.
   reads:
     get_distribution_spine:
       required: [claim_id]

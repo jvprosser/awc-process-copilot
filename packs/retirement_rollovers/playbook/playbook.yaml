@@ -56,7 +56,7 @@ probes:
 #   coworker:  exact CrewAI Role for Orchestrator Delegate (omit if unmapped)
 #   write:     catalog write label; specialist Goal owns the call
 #   lane/step: operational classification and next action id
-#   tools:     allow-list of MCP catalog labels (and Studio graph tools) for that step
+#   tools:     allow-list of catalog labels for that step
 actions:
   R0.1:
     - when: ASK_FALSE

@@ -3,7 +3,7 @@
 Lake resets below are Trino ANSI SQL against `"iceberg-base"."car_insurance_claims"`. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
 
 
-Repeatable Agent Studio demo of **DENIED** as the other terminal status for a claim. Claims that are not denied are just **CLOSED** (Closeout on seed **403**). YAML chooses the lane; the LLM does not.
+Repeatable demo of **DENIED** as the other terminal status for a claim, using the `claims-copilot` bundle. Claims that are not denied are just **CLOSED** (Closeout on seed **403**). YAML chooses the lane; the LLM does not.
 
 Seed **404** is the deny file. It has its own policy (`PA-1003`), loss, police report, and `loss_driver` row. Do **not** use **401** here — 401 is the PD / subro seed; deleting or restoring its police row does not change 404.
 
@@ -26,14 +26,11 @@ Coworker Role must be exactly `Deny Agent`. Playbook `agent_role` is `DenyAgent`
 
 Skip if already done this session. These checks are for the operator, not the handler chats below.
 
-1. Claims MCP on **0.5.0** or later (`INS_CLAIMS_MCP_V11`). Studio `uvx` from GitHub `main` only sees `get_deny_view` / `deny_claim` after that commit is on the remote.
-2. Restart `iceberg-mcp-server-claims`.
-3. Operator chat: `Call get_server_info once and stop.` Expect `INS_CLAIMS_MCP_V11` / **`0.5.0`** or newer.
-4. Operator chat: `Call list_named_queries once and stop.` Must include `get_deny_view` and `deny_claim`.
-5. Workflow Data includes the playbook whose R6.* actions list `get_deny_view` / `deny_claim` (and `save_claim_letter`, drafted only if the handler asks).
-6. Same Crew, Roles **exactly**: `Intake Agent`, `Deny Agent`. Re-paste Orchestrator Goal from [`agent_studio/studio_tools/agents/orchestrator_agent.md`](../agent_studio/studio_tools/agents/orchestrator_agent.md) so the Deny handoff is in it. Paste [`deny_agent.md`](../agent_studio/studio_tools/agents/deny_agent.md). Attach MCP + Studio `save_claim_letter` on the Deny agent (used only if the handler asks to write the letter). If the intake agent is still Role `Manager agent`, rename it — see [`manager_agent.md`](../agent_studio/studio_tools/agents/manager_agent.md) Studio cutover.
-7. Studio custom tools must **not** pin `ins-claims-agent` to `8f60419`. Re-upload `build_claim_graph` (`INS_CLAIMS_BUILD_JSON_V5`) and `route_claim` `tool.py` + `requirements.txt` from this repo (`PACKAGE_PIN: main`). That pin never copied `insured_operators` onto the case JSON, so R6.1 still routed `PdClaimsReview`.
-8. Claim **404** must exist. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_seed_data.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_data.sql). Already-loaded 401/402/403 lake: run [`ddl/trino_iceberg/car_insurance_claims_seed_404.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_404.sql) once.
+1. Use `agent_bundles/claims-copilot`. Its only MCP server is `entry-ops-mcp`. Intake is `intake_and_route` with `pack_id` `claims` and `entry_type` `claim`.
+2. Operator check, from a specialist that has `run_named_query`: `op` `list`, `pack_id` `claims`. The list must include `get_deny_view` and `deny_claim`.
+3. `packs/claims/playbook/playbook.yaml` R6.* actions list `get_deny_view` / `deny_claim`. A letter is saved only when the user asks (`save_entry_artifact` with `user_requested`).
+4. The deny sub-agent is `agent_bundles/claims-copilot/agents/deny-agent.md`.
+5. Claim **404** must exist. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_seed_data.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_data.sql). Already-loaded 401/402/403 lake: run [`ddl/trino_iceberg/car_insurance_claims_seed_404.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_404.sql) once.
 
 Do **not** paste Closeout for this demo. CLOSED **403** is a different story.
 
@@ -94,15 +91,15 @@ WHERE claim_id = 404 AND driver_role_code = 'INSURED_OPERATOR';
 
 If `DELETE` is rejected and `INSERT` 5204 conflicts, insert **5205** with the same columns (impairment TRUE). R6.1 counts any impaired insured operator.
 
-If that SELECT is empty, 404's `loss_driver` row was never loaded — re-run the additive seed. Do not chat Studio until impairment is TRUE.
+If that SELECT is empty, 404's `loss_driver` row was never loaded — re-run the additive seed. Do not chat the orchestrator until impairment is TRUE.
 
-A Trino `true` with Studio `PdClaimsReview` means the catalog still has the old row, or `= TRUE` did not match the stored boolean. Restart `iceberg-mcp-server-claims`, then a **new** Orchestrator chat. Operator check (not a handler chat):
+A Trino `true` with route `PdClaimsReview` means the catalog still has the old row, or `= TRUE` did not match the stored boolean. Start a **new** orchestrator chat. Operator check (not a handler chat):
 
 ```text
-Call run_named_query once with label get_claim_routing_signals and claim_id 404 and stop.
+Call run_named_query once with pack_id claims, op query, label get_claim_routing_signals, and entry_id 404, then stop.
 ```
 
-Expect `insured_operators` with `impairment_suspected_indicator: true`. If that JSON is still false, MCP is not reading 5204. If operators are impaired but `route_claim` still says **No unlawful-operation exclusion** / `PdClaimsReview`, Studio `build_claim_graph` is pinned to `8f60419`. Re-upload `studio_tools/build_claim_graph/requirements.txt` **and** `route_claim/requirements.txt` (`PACKAGE_PIN: main`, not `8f60419`). Confirm `build_claim_graph` Observation includes the impaired operator. Then a **new** Orchestrator chat.
+Expect `insured_operators` with `impairment_suspected_indicator: true`. If that JSON is still false, Trino is not reading 5204. If operators are impaired but the route still says **No unlawful-operation exclusion** / `PdClaimsReview`, the case builder did not copy `insured_operators`. Then a **new** orchestrator chat.
 
 ---
 
@@ -131,7 +128,7 @@ LIMIT 5;
 
 `deny_claim` UPDATE is a no-op on CLOSED and already-DENIED (`NOT IN`). Playbook must not assign a deny step on those statuses. This snapshot must be the first deny write on 404.
 
-If you see `RequestPoliceReport`, you processed **401** (or 404 has no police row). If you see `PdClaimsReview` while MCP already showed an impaired insured operator, the case JSON was built by pin `8f60419` (or a stale session file) — re-upload the Studio tool pins in step 0, then a **new** Orchestrator chat. If MCP itself still has `impairment_suspected_indicator` false, repeat the step 2 SELECT. Trino reads the current Iceberg snapshot, so there is no metadata invalidation step.
+If you see `RequestPoliceReport`, you processed **401** (or 404 has no police row). If you see `PdClaimsReview` while `get_claim_routing_signals` already showed an impaired insured operator, the case JSON was stale — start a **new** orchestrator chat. If the signals still have `impairment_suspected_indicator` false, repeat the step 2 SELECT. Trino reads the current Iceberg snapshot, so there is no metadata invalidation step.
 
 ---
 

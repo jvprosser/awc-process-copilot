@@ -1,5 +1,5 @@
 {
-  "bundle": "finserv-ops-agent",
+  "bundle": "finserv-copilot",
   "cases": [
     {"id": "dist-7001", "input": "Please process distribution 7001.", "expect": {"next_step": "ProcessDistribution", "coworker": "Distribution Ops Agent", "write": "write_audit_event"}},
     {"id": "dist-7002", "input": "Please process distribution 7002.", "expect": {"next_step": "RequestSubstantiation", "coworker": "Client Communications Agent", "write": "send_client_notice"}},

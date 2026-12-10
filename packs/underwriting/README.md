@@ -2,9 +2,9 @@
 
 Same control plane as claims and retirement distributions. The playbook decides whether to decline, order an inspection, refer to a senior underwriter, issue an indicative quote, or wait for a human. The LLM does not invent appetite or price.
 
-Studio tools stay `build_claim_graph`, `validate_claim_graph`, and `route_claim`. `claim_id` is the numeric submission id (`9200`), the same as a claim id (`401`).
+`intake_and_route` uses `pack_id` `underwriting` and `entry_type` `submission`. `entry_id` is the numeric submission id (`9200`).
 
-Live lake + MCP: `ddl/hive_iceberg/underwriting_iceberg.sql`, `ddl/hive_iceberg/underwriting_seed_data.sql`, and [`mcp_forks/iceberg-mcp-server-underwriting`](../../mcp_forks/iceberg-mcp-server-underwriting/README.md). Fixture JSON stays golden for `agent_studio/tests/test_underwriting_pack.py`.
+Live lake: `ddl/trino_iceberg/underwriting_iceberg.sql` and `ddl/trino_iceberg/underwriting_seed_data.sql`. The bundle is `agent_bundles/underwriting-copilot`. Its MCP server is `entry-ops-mcp`. Fixture JSON stays golden for `packages/entry-ops-core/tests/test_underwriting_pack.py`.
 
 | Case | Story | Route |
 |---|---|---|
@@ -19,52 +19,15 @@ Live lake + MCP: `ddl/hive_iceberg/underwriting_iceberg.sql`, `ddl/hive_iceberg/
 
 Quote premium is computed in the catalog (cents per $100 of TIV): tier A `15`, B `25`, C `40`, anything else `STANDARD` at `30`. `premium_cents = total_insured_value * rate // 100`. **9103** (tier B) is `499999` cents. The agent does not pass a premium.
 
-## Upload workflow data (Studio)
+## Bundle
 
-Upload the **contents** of `packs/underwriting/` so `/workflow_data/pack.yaml` exists. Do not nest an `underwriting/` folder. Upload `catalog/`. Do not upload `agents/`, `fixtures/`, or `catalog_fixtures.json`.
+`scripts/build_awc_bundles.py` copies this pack into `agent_bundles/underwriting-copilot/tools/entry-ops-mcp/packs/underwriting/`. Trino auth is `knox_jwt` and `trino_host` on that server. Do not set `PACK_ROOT`.
 
-```text
-/workflow_data/
-  pack.yaml
-  exemplars.yaml
-  catalog/catalog.yaml
-  ontology/submissions.json
-  playbook/playbook.yaml
-```
+Check: a specialist calls `run_named_query` with `pack_id` `underwriting` and `op` `list`. The list must include `get_submission_spine` and must not include `get_claim_spine`.
 
-Use a separate Agent Studio project from claims **402** and from distributions.
+Sub-agent prompts are `agent_bundles/underwriting-copilot/agents/`. Decline letters use `save_entry_artifact` with `user_requested`.
 
-## MCP registration
-
-Register **`iceberg-mcp-server-underwriting`** only. Identity `INS_UW_MCP_V1`. Do **not** set `PACK_ROOT`.
-
-```json
-{
-  "mcpServers": {
-    "iceberg-mcp-server-underwriting": {
-      "command": "uvx",
-      "args": [
-        "--from",
-        "git+https://github.com/jvprosser/ins-owl-rdf-atlas.git@main#subdirectory=mcp_forks/iceberg-mcp-server-underwriting",
-        "run-server"
-      ],
-      "env": {
-        "IMPALA_HOST": "<coordinator-host>",
-        "IMPALA_PORT": "443",
-        "IMPALA_USER": "<user>",
-        "IMPALA_PASSWORD": "<password>",
-        "IMPALA_DATABASE": "underwriting"
-      }
-    }
-  }
-}
-```
-
-Check: Delegate Intake Agent `run_named_catalog` with `op` `list`. The list must include `get_submission_spine` and must **not** include `get_claim_spine`.
-
-## Studio prompt
-
-Paste agents from `agents/`. Roles must be exactly `Intake Agent`, `Underwriting Intake Specialist`, `Risk Engineering Specialist`, `Senior Underwriter`, `Rating Specialist`, and `Underwriting Review Agent`. Decline letters need Studio `save_claim_letter` on the intake specialist only.
+## Prompt
 
 ```text
 Please evaluate submission 9104.

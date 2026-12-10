@@ -1,7 +1,6 @@
-# Distributions named catalog for the Studio tool run_named_catalog.
-# Upload this directory under Workflow Data so /workflow_data/catalog/catalog.yaml exists.
-# Handlers call iceberg-mcp-server-finserv. Do not upload fixtures/.
-# MCP servers are unchanged. A label not listed here fails closed.
+# Distributions named catalog for entry-ops-mcp.
+# Handlers live in iceberg_mcp_server_finserv.tools. Fixtures stay golden tests.
+# A label not listed here fails closed.
 version: 1
 package: finserv
 database: retirement_distributions

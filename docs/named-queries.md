@@ -1,8 +1,8 @@
-# Named-query catalog (claims MCP)
+# Named-query catalog (claims)
 
-Allow-listed Impala behind `iceberg-mcp-server-claims`. Agents call `run_named_query` or `run_named_write` with a **label**. Labels are not MCP tools. Free SQL is not registered.
+Allow-listed Trino behind `entry-ops-mcp`. Specialists call `run_named_query` or `run_named_write` with a **label**. Labels are not MCP tools. Free SQL is not registered.
 
-Source of truth: `mcp_forks/iceberg-mcp-server-claims/src/iceberg_mcp_server_claims/catalog.py` and the handlers it points at. This file is a snapshot of that SQL.
+Source of truth: `packs/claims/catalog/catalog.yaml` and the handlers in `mcp_tools/entry-ops-mcp/src/iceberg_mcp_server_claims/tools/`. The SQL below is a snapshot of the claims statements. Live `sql:` files are under `packs/claims/catalog/sql/` and `packs/fnol/catalog/sql/`. Distributions are `packs/retirement_distributions/catalog/`, not this file.
 
 ## Session variables
 
@@ -30,7 +30,7 @@ Boolean columns from Hive-written Iceberg are coerced in Python after SELECT
 (`TRUE` / `1` / `"true"`). Playbook CEL evaluates projected columns; the catalog
 does not emit derived predicates such as `discovery_aging`.
 
-Distributions live on a separate MCP (`iceberg-mcp-server-finserv`). They are not listed here.
+Distributions live in `packs/retirement_distributions/catalog/`. They are not listed here.
 
 ---
 

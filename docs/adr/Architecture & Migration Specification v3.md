@@ -39,11 +39,11 @@
 
 | Agent Bundle | Vendored Packs | Primary `entry_type` | Trino Schemas / Fixtures |
 | --- | --- | --- | --- |
-| **`claims-ops-agent`** | `claims`, `fnol` | `claim`, `fnol` | `car_insurance_claims` |
-| **`underwriting-ops-agent`** | `underwriting` | `submission` | `underwriting` |
-| **`finserv-ops-agent`** | `retirement_distributions`, `retirement_rollovers` | `distribution`, `rollover` | `retirement_distributions`, `fixtures/` |
+| **`claims-copilot`** | `claims`, `fnol` | `claim`, `fnol` | `car_insurance_claims` |
+| **`underwriting-copilot`** | `underwriting` | `submission` | `underwriting` |
+| **`finserv-copilot`** | `retirement_distributions`, `retirement_rollovers` | `distribution`, `rollover` | `retirement_distributions`, `fixtures/` |
 
-* **Repo layout:** `packages/entry-ops-core/` (renamed from `ins-claims-agent`), `mcp_tools/{named-catalog-mcp,entry-runtime-mcp}/`, `packs/{claims,fnol,underwriting,retirement_distributions,retirement_rollovers}/`, `agent_bundles/{claims-ops-agent,underwriting-ops-agent,finserv-ops-agent}/`, `evaluations/`, and `ddl/trino_iceberg/` (catalog `iceberg-base`). `ddl/hive_iceberg/` stays until those Trino scripts have been applied on a cluster and the seed rows are selected back.
+* **Repo layout:** `packages/entry-ops-core/` (renamed from `ins-claims-agent`), `mcp_tools/{named-catalog-mcp,entry-runtime-mcp}/`, `packs/{claims,fnol,underwriting,retirement_distributions,retirement_rollovers}/`, `agent_bundles/{claims-copilot,underwriting-copilot,finserv-copilot}/`, `evaluations/`, and `ddl/trino_iceberg/` (catalog `iceberg-base`). `ddl/hive_iceberg/` stays until those Trino scripts have been applied on a cluster and the seed rows are selected back.
 * **Out of scope:** deferred Atlas/Ranger ontology integration. `adjuster_gui/` is removed.
 
 
@@ -125,7 +125,7 @@ Absorb `mcp_forks/iceberg-mcp-server-{claims,finserv,underwriting}` into `named-
 
 Orchestrator targets (`Intake Agent`, `Routing Agent`) are invoked directly by `AGENTS.md` and are **not** playbook `coworker:` values. Specialist sub-agents are invoked **only** when `route_entry` returns a matching `coworker`.
 
-### `claims-ops-agent`
+### `claims-copilot`
 
 | Target Type | Target / Playbook `coworker` | Sub-Agent File | Pack(s) |
 | --- | --- | --- | --- |
@@ -143,7 +143,7 @@ Orchestrator targets (`Intake Agent`, `Routing Agent`) are invoked directly by `
 
  |
 
-### `underwriting-ops-agent`
+### `underwriting-copilot`
 
 | Target Type | Target / Playbook `coworker` | Sub-Agent File | Pack(s) |
 | --- | --- | --- | --- |
@@ -158,20 +158,20 @@ Orchestrator targets (`Intake Agent`, `Routing Agent`) are invoked directly by `
 
  |
 
-### `finserv-ops-agent`
+### `finserv-copilot`
 
 | Target Type | Target / Playbook `coworker` | Sub-Agent File | Pack(s) |
 | --- | --- | --- | --- |
 | Orchestrator | `Intake Agent` | `agents/intake-agent.md` | All |
 | Orchestrator | `Routing Agent` | `agents/routing-agent.md` | All (NL without ID) |
-| Playbook `coworker` | `Distribution Ops Agent` | `agents/distribution-ops-agent.md` | `retirement_distributions` |
-| Playbook `coworker` | `RMD Ops Agent` | `agents/rmd-ops-agent.md` | `retirement_distributions` |
+| Playbook `coworker` | `Distribution Ops Agent` | `agents/distribution-copilot.md` | `retirement_distributions` |
+| Playbook `coworker` | `RMD Ops Agent` | `agents/rmd-copilot.md` | `retirement_distributions` |
 | Playbook `coworker` | `Exception Queue Agent` | `agents/exception-queue-agent.md` | `retirement_distributions`, `retirement_rollovers` |
 | Playbook `coworker` | `Client Communications Agent` | `agents/client-communications-agent.md` | `retirement_distributions` |
-| Playbook `coworker` | `Compliance Ops Agent` | `agents/compliance-ops-agent.md` | `retirement_distributions` |
+| Playbook `coworker` | `Compliance Ops Agent` | `agents/compliance-copilot.md` | `retirement_distributions` |
 | Playbook `coworker` | `Closeout Agent` | `agents/closeout-agent.md` | `retirement_distributions`, `retirement_rollovers` |
 | Playbook `coworker` | `ERISA Review Agent` | `agents/erisa-review-agent.md` | `retirement_rollovers` |
-| Playbook `coworker` | `Rollover Ops Agent` | `agents/rollover-ops-agent.md` | `retirement_rollovers` |
+| Playbook `coworker` | `Rollover Ops Agent` | `agents/rollover-copilot.md` | `retirement_rollovers` |
 | *(omitted / null)* | **None** — Final Answer route JSON | — | `DataQualityAgent`
 
  |
@@ -184,5 +184,5 @@ Orchestrator targets (`Intake Agent`, `Routing Agent`) are invoked directly by `
 2. **Core Refactor (`entry-ops-core`):** Rename `claim_id` → `entry_id`/`entry_type`/`pack_id`; move `claims` to `packs/claims/`; split `packs/fnol/` with `build_fnol_case` and FNOL validation; pass all offline `pytest` invariants (Contract 5).
 3. **Trino & `named-catalog-mcp`:** Absorb `mcp_forks/*`; port `impyla` → `trino-python-client` with `${user_config.knox_jwt}`; split `run_named_query` and `run_named_write`; convert SQL files (`instr` → `strpos`/`position`, `SHOW TABLES FROM`) and demo runbooks to Trino ANSI SQL; delete `mcp_forks/` and repo-root `ontology/`, `playbook/`, `catalog/`.
 4. **`entry-runtime-mcp`:** Package consolidated `uv` MCPB (`manifest_version: "0.4"`, `ENTRY_SESSION_DIR`, inline `entry_json` override).
-5. **AWC 2.0 Agent Bundles:** Build `claims-ops-agent`, `underwriting-ops-agent`, and `finserv-ops-agent` (`config.json` v1.2.0 with `egressRules` & Allow/Ask permissions, `guardrails.yaml`, `mcp.json` pointing to `tools/<name>`, `skills/*/SKILL.md`, all mapped `agents/*.md`, build script copying `packs/` into vendored tools).
+5. **AWC 2.0 Agent Bundles:** Build `claims-copilot`, `underwriting-copilot`, and `finserv-copilot` (`config.json` v1.2.0 with `egressRules` & Allow/Ask permissions, `guardrails.yaml`, `mcp.json` pointing to `tools/<name>`, `skills/*/SKILL.md`, all mapped `agents/*.md`, build script copying `packs/` into vendored tools).
 6. **Evaluations & Approval Gate Check:** Generate AWC 2.0 Test Set JSONs (scoped to live seeds + Trino reset hooks) and `deterministic-evaluator-v1` JSON; run in authoring playground (`Auto` mode) to verify whether `Ask` writes auto-approve in Test Set mode, then pin Baseline.

@@ -4,7 +4,7 @@
 
 ## Scope
 
-Implement conditional Human-in-the-Loop (HITL) checkpoint gates—including deterministic decision-support data presented to the adjuster—for **`claims`**, **`fnol`**, and **`underwriting`** (`claims-ops-agent` and `underwriting-ops-agent`). **Ignore retirement packs (`retirement_distributions`, `retirement_rollovers`, `finserv-ops-agent`) in this pass.**
+Implement conditional Human-in-the-Loop (HITL) checkpoint gates—including deterministic decision-support data presented to the adjuster—for **`claims`**, **`fnol`**, and **`underwriting`** (`claims-copilot` and `underwriting-copilot`). **Ignore retirement packs (`retirement_distributions`, `retirement_rollovers`, `finserv-copilot`) in this pass.**
 
 ---
 
@@ -139,7 +139,7 @@ WHERE rn = 1
 
 ---
 
-## Workstream 4: Agent Bundles (`claims-ops-agent`, `underwriting-ops-agent`)
+## Workstream 4: Agent Bundles (`claims-copilot`, `underwriting-copilot`)
 
 1. **Orchestrator (`AGENTS.md` in both bundles):**
 * Keep the Orchestrator tool-free.
@@ -158,7 +158,7 @@ WHERE rn = 1
 
 
 3. **Rebuild bundles:**
-* Re-run `scripts/build_awc_bundles.py` and confirm `claims-ops-agent.tar.gz` and `underwriting-ops-agent.tar.gz` build cleanly and are `<= 64 MiB`.
+* Re-run `scripts/build_awc_bundles.py` and confirm `claims-copilot.tar.gz` and `underwriting-copilot.tar.gz` build cleanly and are `<= 64 MiB`.
 
 
 

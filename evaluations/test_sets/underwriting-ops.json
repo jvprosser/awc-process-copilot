@@ -1,5 +1,5 @@
 {
-  "bundle": "underwriting-ops-agent",
+  "bundle": "underwriting-copilot",
   "cases": [
     {
       "id": "uw-9100",
@@ -35,6 +35,15 @@
         "next_step": "REFER_TO_SPECIAL_INVESTIGATIONS",
         "coworker": "Underwriting Review Agent",
         "write": "write_audit_event"
+      }
+    },
+    {
+      "id": "uw-multilane",
+      "input": "Please process the submission whose total insured value is over 10000000 and that has no survey on file. Expect risk_engineering and senior_uw.",
+      "expect": {
+        "next_step": "ORDER_RISK_ENGINEERING_SURVEY",
+        "coworker": "Risk Engineering Specialist",
+        "write": "write_data_enrichment_request"
       }
     }
   ]

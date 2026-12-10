@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "entry-ops-mcp": {
+      "mcpb": "tools/entry-ops-mcp",
+      "user_config": {
+        "knox_jwt": "${user_config.knox_jwt}",
+        "trino_jwt_audience": "${user_config.trino_jwt_audience}",
+        "trino_host": "${user_config.trino_host}",
+        "trino_catalog": "${user_config.trino_catalog}"
+      }
+    }
+  }
+}

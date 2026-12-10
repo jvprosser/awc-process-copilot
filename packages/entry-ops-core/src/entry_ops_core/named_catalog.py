@@ -86,6 +86,9 @@ UNDERWRITING_HANDLERS = _AUDIT_HANDLERS | frozenset(
         "get_submission_spine",
         "get_submission_routing_signals",
         "get_senior_uw_referral_context",
+        "get_intake_view",
+        "get_risk_engineering_view",
+        "get_rating_view",
         "list_underwriter_open_submissions",
         "list_low_confidence_fields",
         "get_schema",
@@ -725,6 +728,15 @@ def _underwriting_handlers() -> dict[str, Callable[[dict[str, Any]], str]]:
                 str(p["claim_id"]), database(p)
             ),
             "get_senior_uw_referral_context": lambda p: uw_tools.get_senior_uw_referral_context(
+                str(p["claim_id"]), database(p)
+            ),
+            "get_intake_view": lambda p: uw_tools.get_intake_view(
+                str(p["claim_id"]), database(p)
+            ),
+            "get_risk_engineering_view": lambda p: uw_tools.get_risk_engineering_view(
+                str(p["claim_id"]), database(p)
+            ),
+            "get_rating_view": lambda p: uw_tools.get_rating_view(
                 str(p["claim_id"]), database(p)
             ),
             "list_underwriter_open_submissions": lambda p: uw_tools.list_underwriter_open_submissions(

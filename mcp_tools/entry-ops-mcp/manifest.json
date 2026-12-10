@@ -1,0 +1,109 @@
+{
+  "manifest_version": "0.4",
+  "name": "entry-ops-mcp",
+  "version": "0.3.0",
+  "description": "Intake, checkpoint, catalog, cosine, and letter or SMS tools for entry packs.",
+  "author": {
+    "name": "AWC Process Copilot"
+  },
+  "server": {
+    "type": "uv",
+    "entry_point": "src/entry_ops_mcp/server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": ["run", "--directory", ".", "python", "-m", "entry_ops_mcp.server"],
+      "env": {
+        "KNOX_JWT": "${user_config.knox_jwt}",
+        "TRINO_JWT": "${user_config.knox_jwt}",
+        "TRINO_JWT_AUDIENCE": "${user_config.trino_jwt_audience}",
+        "TRINO_HOST": "${user_config.trino_host}",
+        "TRINO_PORT": "${user_config.trino_port}",
+        "TRINO_HTTP_SCHEME": "${user_config.trino_http_scheme}",
+        "TRINO_CATALOG": "${user_config.trino_catalog}",
+        "ENTRY_SESSION_DIR": "${user_config.entry_session_dir}"
+      }
+    }
+  },
+  "compatibility": {
+    "platforms": ["linux"]
+  },
+  "tools": [
+    {
+      "name": "intake_and_route",
+      "description": "Read an entry and return the compact route. Does not return lake rows."
+    },
+    {
+      "name": "record_checkpoint_and_route",
+      "description": "Store one checkpoint answer, then intake the same entry. Requires human approval."
+    },
+    {
+      "name": "pre_route_text",
+      "description": "Classify unstructured text against the pack exemplars."
+    },
+    {
+      "name": "list_open_entries",
+      "description": "List open claims or submissions for a party. Other packs have no queue."
+    },
+    {
+      "name": "run_named_query",
+      "description": "Read-only named catalog. op is list or query."
+    },
+    {
+      "name": "run_named_write",
+      "description": "Destructive named catalog write. Requires human approval."
+    },
+    {
+      "name": "save_entry_artifact",
+      "description": "Save a letter or SMS artifact for an entry."
+    }
+  ],
+  "user_config": {
+    "knox_jwt": {
+      "type": "string",
+      "title": "Knox SSO exchanged JWT",
+      "description": "Knox SSO JWT for this user. The tool fails closed when it is missing or expired.",
+      "sensitive": true,
+      "required": true
+    },
+    "trino_jwt_audience": {
+      "type": "string",
+      "title": "Trino JWT audience",
+      "description": "Optional JWT audience for the Trino connection.",
+      "required": false
+    },
+    "trino_host": {
+      "type": "string",
+      "title": "Trino host",
+      "description": "Trino coordinator host name. Port 443 and https are the connection defaults.",
+      "required": true
+    },
+    "trino_catalog": {
+      "type": "string",
+      "title": "Trino catalog",
+      "description": "Iceberg catalog name. Use iceberg-base.",
+      "required": false,
+      "default": "iceberg-base"
+    },
+    "trino_port": {
+      "type": "string",
+      "title": "Trino port",
+      "description": "Trino coordinator port. Leave blank to use 443.",
+      "required": false,
+      "default": "443"
+    },
+    "trino_http_scheme": {
+      "type": "string",
+      "title": "Trino HTTP scheme",
+      "description": "http or https. Leave blank to use https.",
+      "required": false,
+      "default": "https"
+    },
+    "entry_session_dir": {
+      "type": "string",
+      "title": "Per-session entry directory",
+      "description": "Directory for case JSON and letter or SMS artifacts.",
+      "required": false,
+      "default": "/tmp/entry_runtime"
+    }
+  }
+}
