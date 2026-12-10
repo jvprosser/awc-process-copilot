@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import sys
+from pathlib import Path
 
-from iceberg_mcp_server_claims.tools import claim_sql, fnol_tools
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packs" / "fnol" / "handlers"))
+import fnol_sql as claim_sql
+import fnol_tools
 
 
 def test_parse_fnol_id_accepts_number_and_business_key():

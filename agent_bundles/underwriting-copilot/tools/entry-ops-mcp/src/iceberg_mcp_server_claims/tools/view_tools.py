@@ -20,7 +20,7 @@ def _default_database(database: str | None) -> str:
 
 
 def _qr() -> QueryFn:
-    from iceberg_mcp_server_claims.tools.impala_tools import query_rows
+    from entry_ops_mcp.trino_db import query_rows
 
     return query_rows
 

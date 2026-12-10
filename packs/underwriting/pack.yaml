@@ -1,4 +1,5 @@
 id: underwriting
+entry_type: submission
 case_id_param: claim_id
 ontology: ontology/submissions.json
 playbook: playbook/playbook.yaml
@@ -62,6 +63,10 @@ graph:
     - large_loss_needs_review
     - tenant_roster_present
     - tenant_roster_needs_review
+intake:
+  spine_label: get_submission_spine
+  signals_label: get_submission_routing_signals
+  queue_label: list_underwriter_open_submissions
 catalog:
   mcp: entry-ops-mcp
   database: underwriting

@@ -7,13 +7,16 @@ from typing import Any
 
 import yaml
 
-from entry_ops_core.entry import resolve_pack
+from entry_ops_core.paths import current_pack
 
 
 def render_claim_message(name: str, values: dict[str, str] | None = None) -> Any:
-    path = resolve_pack("claims") / "templates.yaml"
+    pack = current_pack()
+    if pack is None:
+        return None
+    path = pack.root / "templates.yaml"
     if not path.is_file():
-        raise ValueError(f"missing claims template file {path}")
+        return None
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if name not in data:
         raise ValueError(f"unknown claims template {name}")

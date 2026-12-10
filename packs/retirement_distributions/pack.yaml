@@ -1,4 +1,5 @@
 id: retirement_distributions
+entry_type: distribution
 case_id_param: claim_id
 ontology: ontology/distributions.json
 playbook: playbook/playbook.yaml
@@ -27,6 +28,9 @@ graph:
     - plan_mandates_loan_exhaustion
     - spousal_consent_verified
     - has_active_qdro_hold
+intake:
+  spine_label: get_distribution_spine
+  signals_label: get_distribution_routing_signals
 catalog:
   mcp: entry-ops-mcp
   database: retirement_distributions

@@ -4,6 +4,9 @@
 version: 1
 package: finserv
 database: retirement_distributions
+handlers:
+  - iceberg_mcp_server_finserv.handlers
+  - entry_ops_mcp.audit_writer
 
 reads:
   get_distribution_spine:

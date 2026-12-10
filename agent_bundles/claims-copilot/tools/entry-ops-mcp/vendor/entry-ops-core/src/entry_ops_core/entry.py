@@ -103,14 +103,14 @@ def build_entry_graph(
     pack = load_pack(pack_root)
     spine = _read_json(spine_json)
     signals = _read_json(signals_json)
-    builder = str(pack.graph.get("builder") or "")
+    builder = str(pack.graph.get("builder") or "generic")
     with _use_pack(pack_root):
-        if builder == "fnol" or entry_type == "fnol":
+        if builder == "fnol":
             case = build_fnol_case(entry_id, spine=spine, signals=signals)
-        elif builder == "generic":
-            case = build_case_graph(entry_id, pack=pack, spine=spine, signals=signals)
-        else:
+        elif builder == "triangle":
             case = build_claim_graph(entry_id, spine=spine, signals=signals)
+        else:
+            case = build_case_graph(entry_id, pack=pack, spine=spine, signals=signals)
     case["pack_id"] = pack_id
     case["entry_type"] = entry_type
     case["entry_id"] = str(entry_id)
@@ -168,10 +168,19 @@ def route_entry(
 
 def pre_route_text(pack_id: str, text: str, entry_id: str | None = None) -> dict[str, Any]:
     pack_root = resolve_pack(pack_id)
+    exemplars = pack_root / "exemplars.yaml"
+    if not exemplars.is_file():
+        return {
+            "needs_llm": True,
+            "reason": "no_exemplars_for_pack",
+            "label": None,
+            "pack_id": pack_id,
+            "entry_id": str(entry_id) if entry_id else None,
+        }
     result = route_unstructured(
         text,
         claim_id=str(entry_id) if entry_id else None,
-        exemplars_path=pack_root / "exemplars.yaml",
+        exemplars_path=exemplars,
     )
     result["pack_id"] = pack_id
     result["entry_id"] = str(entry_id) if entry_id else None

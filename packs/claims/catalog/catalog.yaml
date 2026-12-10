@@ -2,6 +2,9 @@
 version: 1
 package: claims
 database: car_insurance_claims
+handlers:
+  - iceberg_mcp_server_claims.handlers
+  - entry_ops_mcp.audit_writer
 reads:
   get_claim_spine:
     required:

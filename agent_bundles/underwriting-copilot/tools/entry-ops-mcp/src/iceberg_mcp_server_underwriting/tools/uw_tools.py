@@ -6,10 +6,7 @@ import json
 import os
 from typing import Any, Callable
 
-from iceberg_mcp_server_claims.tools.checkpoint_tools import (
-    checkpoints_from_rows,
-    latest_checkpoint_sql,
-)
+from entry_ops_mcp.checkpoint_writer import checkpoints_from_rows, latest_checkpoint_sql
 from iceberg_mcp_server_underwriting.tools import sql as uw_sql
 
 QueryFn = Callable[[str], list[dict[str, Any]]]
@@ -72,7 +69,7 @@ def load_snapshot(
     query_rows: QueryFn | None = None,
 ) -> tuple[str, dict[str, Any] | None, str | None]:
     """Return (database, snapshot or None, error or None)."""
-    from iceberg_mcp_server_underwriting.tools.impala_tools import query_rows as _qr
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     qr = query_rows or _qr
     try:
@@ -94,7 +91,7 @@ def get_submission_spine(
     *,
     query_rows: QueryFn | None = None,
 ) -> str:
-    from iceberg_mcp_server_underwriting.tools.impala_tools import query_rows as _qr
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     qr = query_rows or _qr
     try:
@@ -142,7 +139,7 @@ def get_submission_routing_signals(
     sid = snap["submission_id"]
     qr = query_rows
     if qr is None:
-        from iceberg_mcp_server_underwriting.tools.impala_tools import query_rows as _qr
+        from entry_ops_mcp.trino_db import query_rows as _qr
 
         qr = _qr
     try:
@@ -222,7 +219,7 @@ def _read_snapshot_and_spine(
     query_rows: QueryFn | None,
 ) -> tuple[str, str, dict[str, Any] | None, dict[str, Any], str | None]:
     """Return (sid, database, snapshot or None, spine row, error or None)."""
-    from iceberg_mcp_server_underwriting.tools.impala_tools import query_rows as _qr
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     qr = query_rows or _qr
     try:
@@ -365,7 +362,7 @@ def list_low_confidence_fields(
     query_rows: QueryFn | None = None,
 ) -> str:
     """Return document fields that contain a word below min_confidence_score."""
-    from iceberg_mcp_server_underwriting.tools.impala_tools import query_rows as _qr
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     qr = query_rows or _qr
     try:
@@ -412,7 +409,7 @@ def list_underwriter_open_submissions(
     query_rows: QueryFn | None = None,
 ) -> str:
     """Return non-terminal submissions currently assigned to an underwriter."""
-    from iceberg_mcp_server_underwriting.tools.impala_tools import query_rows as _qr
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     qr = query_rows or _qr
     try:

@@ -2,6 +2,8 @@
 version: 1
 package: fnol
 database: car_insurance_claims
+handlers:
+  - handlers/catalog_handlers.py
 reads:
   get_fnol_spine:
     required:

@@ -8,25 +8,10 @@ from typing import Any, Callable
 
 from entry_ops_core.entry import build_entry_graph, resolve_pack, route_entry, validate_entry_graph
 from entry_ops_core.named_catalog import load_catalog
+from entry_ops_core.pack import Pack, load_pack
 
 QueryFn = Callable[..., dict[str, Any]]
 WriteFn = Callable[..., str]
-
-PAIRS: dict[tuple[str, str], tuple[str, str]] = {
-    ("claims", "claim"): ("get_claim_spine", "get_claim_routing_signals"),
-    ("fnol", "fnol"): ("get_fnol_spine", "get_fnol_routing_signals"),
-    ("underwriting", "submission"): ("get_submission_spine", "get_submission_routing_signals"),
-    ("retirement_distributions", "distribution"): (
-        "get_distribution_spine",
-        "get_distribution_routing_signals",
-    ),
-    ("retirement_rollovers", "rollover"): ("get_rollover_spine", "get_rollover_routing_signals"),
-}
-
-QUEUE_LABELS = {
-    "claims": "list_adjuster_open_claims",
-    "underwriting": "list_underwriter_open_submissions",
-}
 
 ROUTE_FIELDS = (
     "next_step",
@@ -68,9 +53,22 @@ def _is_error(payload: dict[str, Any]) -> bool:
     return payload.get("ok") is False or "error" in payload
 
 
-def _database(pack_id: str) -> str:
-    catalog = load_catalog(resolve_pack(pack_id) / "catalog" / "catalog.yaml")
-    return str(catalog.get("database") or "car_insurance_claims")
+def _load(pack_id: str) -> Pack | dict[str, Any]:
+    try:
+        return load_pack(resolve_pack(pack_id))
+    except FileNotFoundError as exc:
+        return {"ok": False, "error": str(exc), "pack_id": pack_id}
+
+
+def _database(pack_id: str) -> str | dict[str, Any]:
+    try:
+        catalog = load_catalog(resolve_pack(pack_id) / "catalog" / "catalog.yaml")
+    except (FileNotFoundError, ValueError) as exc:
+        return {"ok": False, "error": str(exc), "pack_id": pack_id}
+    database = catalog.get("database")
+    if database in (None, ""):
+        return {"ok": False, "error": "catalog.yaml database is required", "pack_id": pack_id}
+    return str(database)
 
 
 def intake_and_route(
@@ -81,20 +79,31 @@ def intake_and_route(
     query: QueryFn | None = None,
 ) -> dict[str, Any]:
     """Spine, signals, build, validate, and route. Errors and failed validation stop there."""
-    pair = ((pack_id or "").strip(), (entry_type or "").strip())
-    labels = PAIRS.get(pair)
-    if labels is None:
+    loaded = _load(pack_id)
+    if isinstance(loaded, dict):
+        return loaded
+    expected = loaded.entry_type.strip()
+    if not expected or (entry_type or "").strip() != expected:
         return {
             "ok": False,
             "error": "pack_id and entry_type are not a legal pair",
             "pack_id": pack_id,
             "entry_type": entry_type,
         }
+    spine_label = str(loaded.intake.get("spine_label") or "").strip()
+    signals_label = str(loaded.intake.get("signals_label") or "").strip()
+    if not spine_label or not signals_label:
+        return {
+            "ok": False,
+            "error": "pack.yaml intake labels are required",
+            "pack_id": pack_id,
+            "entry_type": entry_type,
+        }
     run = query or _default_query()
-    spine = run(pack_id, "query", labels[0], str(entry_id))
+    spine = run(pack_id, "query", spine_label, str(entry_id))
     if _is_error(spine):
         return spine
-    signals = run(pack_id, "query", labels[1], str(entry_id))
+    signals = run(pack_id, "query", signals_label, str(entry_id))
     if _is_error(signals):
         return signals
     try:
@@ -144,16 +153,19 @@ def record_checkpoint_and_route(
 ) -> dict[str, Any]:
     """Write one checkpoint in Python, then intake the same entry."""
     if write_checkpoint is None:
-        from iceberg_mcp_server_claims.tools.checkpoint_tools import record_checkpoint_input
+        from entry_ops_mcp.checkpoint_writer import record_checkpoint_input
 
         write_checkpoint = record_checkpoint_input
+    database = _database(pack_id)
+    if isinstance(database, dict):
+        return database
     raw = write_checkpoint(
         run_id,
         str(entry_id),
         checkpoint_key,
         response_value,
         pack_id,
-        _database(pack_id),
+        database,
         response_notes,
     )
     written = json.loads(raw) if isinstance(raw, str) else dict(raw)
@@ -170,9 +182,12 @@ def list_open_entries(
     *,
     query: QueryFn | None = None,
 ) -> dict[str, Any]:
-    """Fixed queue labels. Packs without a queue do not run a query."""
-    label = QUEUE_LABELS.get((pack_id or "").strip())
-    if label is None:
+    """Queue label from pack.yaml. Packs without one do not run a query."""
+    loaded = _load(pack_id)
+    if isinstance(loaded, dict):
+        return loaded
+    label = str(loaded.intake.get("queue_label") or "").strip()
+    if not label:
         return {"ok": False, "error": "no queue for this pack", "pack_id": pack_id}
     run = query or _default_query()
     return run(pack_id, "query", label, None, {"party_id": party_id})

@@ -1,4 +1,5 @@
 id: fnol
+entry_type: fnol
 case_id_param: fnol_id
 ontology: ontology/fnol.json
 playbook: playbook/playbook.yaml
@@ -6,6 +7,9 @@ exemplars: exemplars.yaml
 graph:
   builder: fnol
   case_class: FnolNotice
+intake:
+  spine_label: get_fnol_spine
+  signals_label: get_fnol_routing_signals
 catalog:
   database: car_insurance_claims
   notes: Notice-grain probes F0–F7 and F4b. build_fnol_case. convert_fnol_to_claim inserts 80000+fnol_id.

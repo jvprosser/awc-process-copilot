@@ -7,7 +7,7 @@ import json
 import os
 from typing import Any
 
-from iceberg_mcp_server_claims.tools.audit_tools import _parse_json_arg, validate_run_id
+from entry_ops_mcp.audit_writer import _parse_json_arg, validate_run_id
 from iceberg_mcp_server_claims.tools.claim_sql import qualify, sql_quote, validate_ident
 
 _TASK_TYPES = frozenset({"COMPLETE_FILE", "ESCALATE_DISCOVERY", "DRAFT_HOLD"})
@@ -45,7 +45,7 @@ def create_litigation_task(
     event_json: str,
     database: str | None = None,
 ) -> str:
-    from iceberg_mcp_server_claims.tools.impala_tools import execute_dml
+    from entry_ops_mcp.trino_db import execute_dml
 
     try:
         rid = validate_run_id(run_id)

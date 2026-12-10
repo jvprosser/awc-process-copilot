@@ -6,7 +6,7 @@ import json
 import os
 from typing import Any, Callable
 
-from iceberg_mcp_server_claims.tools.audit_tools import (
+from entry_ops_mcp.audit_writer import (
     _parse_json_arg,
     insert_audit_event_sql,
     validate_run_id,
@@ -42,10 +42,8 @@ def deny_claim(
     query_rows: QueryFn | None = None,
     execute_dml: DmlFn | None = None,
 ) -> str:
-    from iceberg_mcp_server_claims.tools.impala_tools import (
-        execute_dml as _dml,
-        query_rows as _qr,
-    )
+    from entry_ops_mcp.trino_db import execute_dml as _dml
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     qr = query_rows or _qr
     dml = execute_dml or _dml

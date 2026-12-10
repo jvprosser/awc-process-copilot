@@ -1,16 +1,20 @@
-"""Studio stand-in for run_named_query / run_named_write.
+"""Allow-listed named query and named write.
 
-The allow-list is ``catalog/catalog.yaml`` under Workflow Data. ``package``
-selects claims, finserv, underwriting, or fixture JSON. A label is one SQL
-file (``sql:``), a procedure (``handler:``), or a fixture file. This module
-does not start MCP.
+The allow-list is ``catalog/catalog.yaml``. ``package: fixtures`` reads JSON.
+Every other package runs a SQL file (``sql:``) or a procedure (``handler:``)
+declared by that catalog's ``handlers:`` field. Handler modules load only when
+a handler label runs. This module does not start MCP and does not import a
+database driver at import time.
 """
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any, Callable
 
@@ -24,88 +28,6 @@ _PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _READ_PREFIXES = ("select", "with", "show", "describe")
 _WRITE_PREFIXES = ("insert", "update", "delete")
 _ALIAS_KEYS = frozenset({"case_id", "claim_id", "fnol_id", "submission_id", "entry_id"})
-PACKAGES = frozenset({"claims", "fnol", "finserv", "underwriting", "fixtures"})
-
-_AUDIT_HANDLERS = frozenset(
-    {
-        "write_audit_event",
-        "append_agent_audit_event",
-        "append_agent_audit_evidence",
-        "begin_agent_audit_run",
-        "promote_audit_run",
-        "promote_agent_audit_run",
-        "abandon_agent_audit_run",
-    }
-)
-
-HANDLER_NAMES = frozenset(
-    {
-        "get_claim_spine",
-        "get_claim_routing_signals",
-        "get_litigation_view",
-        "get_bi_view",
-        "get_subrogation_view",
-        "get_pd_view",
-        "get_deny_view",
-        "get_schema",
-        "get_fnol_routing_signals",
-        "write_audit_event",
-        "append_agent_audit_event",
-        "append_agent_audit_evidence",
-        "begin_agent_audit_run",
-        "promote_audit_run",
-        "promote_agent_audit_run",
-        "abandon_agent_audit_run",
-        "create_litigation_task",
-        "create_pd_task",
-        "deny_claim",
-        "deny_fnol",
-        "close_fnol_incident_only",
-        "convert_fnol_to_claim",
-        "review_fnol",
-        "record_checkpoint_input",
-    }
-)
-
-FINSERV_HANDLERS = _AUDIT_HANDLERS | frozenset(
-    {
-        "get_distribution_spine",
-        "get_distribution_routing_signals",
-        "get_distribution_exception_view",
-        "get_rmd_view",
-        "get_compliance_view",
-        "get_loan_summary_view",
-        "get_qdro_details_view",
-        "get_schema",
-        "send_client_notice",
-    }
-)
-
-UNDERWRITING_HANDLERS = _AUDIT_HANDLERS | frozenset(
-    {
-        "get_submission_spine",
-        "get_submission_routing_signals",
-        "get_senior_uw_referral_context",
-        "get_intake_view",
-        "get_risk_engineering_view",
-        "get_rating_view",
-        "list_underwriter_open_submissions",
-        "list_low_confidence_fields",
-        "get_schema",
-        "write_submission_decline",
-        "write_quote_issuance",
-        "write_data_enrichment_request",
-        "write_referral_queue",
-        "record_checkpoint_input",
-    }
-)
-
-PACKAGE_HANDLERS = {
-    "claims": HANDLER_NAMES,
-    "fnol": HANDLER_NAMES,
-    "finserv": FINSERV_HANDLERS,
-    "underwriting": UNDERWRITING_HANDLERS,
-}
 
 QueryFn = Callable[[str], list[dict[str, Any]]]
 DmlFn = Callable[[str], str]
@@ -143,9 +65,8 @@ def execute(
     except (FileNotFoundError, ValueError, yaml.YAMLError) as exc:
         return _error(str(exc))
 
-    package = str(catalog.get("package") or "claims").strip()
-    if package not in PACKAGES:
-        return _error("unknown package", package=package)
+    raw_package = catalog.get("package")
+    package = str(raw_package).strip() if raw_package not in (None, "") else ""
 
     kind = (op or "").strip().lower()
     if kind in {"list", "list_named_queries"}:
@@ -190,6 +111,7 @@ def execute(
         return _error("fixture labels require package fixtures", label=name)
     if sources[0] == "handler":
         return _run_handler(
+            catalog,
             name,
             spec,
             bound,
@@ -293,15 +215,17 @@ def _bind_params(catalog: dict[str, Any], spec: dict[str, Any], params: dict[str
     if "min_confidence_score" in (set(spec.get("optional") or []) | set(spec.get("required") or [])):
         bound.setdefault("min_confidence_score", 0.8)
     if "database" not in bound:
-        bound["database"] = catalog.get("database") or os.getenv(
-            "IMPALA_DATABASE", "car_insurance_claims"
-        )
+        database = catalog.get("database")
+        if database not in (None, ""):
+            bound["database"] = database
+        elif str(catalog.get("package") or "") != "fixtures":
+            raise ValueError("catalog.yaml database is required")
     allowed = set(spec.get("required") or []) | set(spec.get("optional") or []) | _ALIAS_KEYS
     allowed.add("database")
     extra = [key for key in bound if key not in allowed]
     if extra:
         raise ValueError("unknown params: " + ", ".join(sorted(extra)))
-    if not _IDENT.match(str(bound["database"])):
+    if bound.get("database") not in (None, "") and not _IDENT.match(str(bound["database"])):
         raise ValueError("invalid database")
     for key in ("claim_id", "party_id", "submission_id"):
         if key in bound and key in allowed:
@@ -328,6 +252,7 @@ def _parse_fnol_id(value: Any) -> int:
 
 
 def _run_handler(
+    catalog: dict[str, Any],
     name: str,
     spec: dict[str, Any],
     bound: dict[str, Any],
@@ -337,11 +262,13 @@ def _run_handler(
     handlers: dict[str, Callable[[dict[str, Any]], str]] | None,
 ) -> dict[str, Any]:
     handler_name = str(spec["handler"])
-    if handler_name not in PACKAGE_HANDLERS[package]:
-        return _error("unknown handler", label=name, handler=handler_name, package=package)
-    registry = handlers if handlers is not None else _handlers_for(package)
+    try:
+        registry = handlers if handlers is not None else _load_handler_registry(catalog)
+    except (ImportError, FileNotFoundError, ValueError, OSError) as exc:
+        return _error(str(exc), label=name, handler=handler_name)
     bound = dict(bound)
-    bound["pack_id"] = package
+    if package:
+        bound["pack_id"] = package
     handler = registry.get(handler_name)
     if handler is None:
         return _error("handler is not registered", label=name, handler=handler_name)
@@ -549,253 +476,82 @@ def _fixture_dir(catalog: dict[str, Any], rel: str) -> Path:
     return path
 
 
-def _handlers_for(package: str) -> dict[str, Callable[[dict[str, Any]], str]]:
-    if package in {"claims", "fnol"}:
-        return _default_handlers()
-    if package == "finserv":
-        return _finserv_handlers()
-    if package == "underwriting":
-        return _underwriting_handlers()
-    raise ValueError(f"unknown package: {package}")
+
+def _load_handler_registry(catalog: dict[str, Any]) -> dict[str, Callable[[dict[str, Any]], str]]:
+    declared = catalog.get("handlers") or []
+    if isinstance(declared, str):
+        declared = [declared]
+    if not isinstance(declared, list) or not all(isinstance(item, str) for item in declared):
+        raise ValueError("handlers must be a module path or a list of paths")
+    pack_root = Path(catalog["_path"]).resolve().parent.parent
+    merged: dict[str, Callable[[dict[str, Any]], str]] = {}
+    for item in declared:
+        module = _import_handler_module(item, pack_root)
+        if hasattr(module, "get_handlers"):
+            found = module.get_handlers()
+        elif hasattr(module, "HANDLERS"):
+            found = module.HANDLERS
+        else:
+            raise ValueError(f"handler module {item} has no get_handlers()")
+        if not isinstance(found, dict):
+            raise ValueError(f"handler module {item} did not return a dict")
+        merged.update(found)
+    return merged
 
 
-def _default_handlers() -> dict[str, Callable[[dict[str, Any]], str]]:
-    from iceberg_mcp_server_claims.tools import (
-        audit_tools,
-        claim_tools,
-        checkpoint_tools,
-        deny_claim,
-        fnol_tools,
-        fnol_writes,
-        impala_tools,
-        litigation_tasks,
-        pd_tasks,
-        view_tools,
-    )
-
-    def event(params: dict[str, Any]) -> str:
-        return _json_arg(params.get("event_json"))
-
-    def database(params: dict[str, Any]) -> Any:
-        return params.get("database")
-
-    return {
-        "get_claim_spine": lambda p: claim_tools.get_claim_spine(str(p["claim_id"]), database(p)),
-        "get_claim_routing_signals": lambda p: claim_tools.get_claim_routing_signals(
-            str(p["claim_id"]), database(p)
-        ),
-        "get_litigation_view": lambda p: view_tools.get_litigation_view(str(p["claim_id"]), database(p)),
-        "get_bi_view": lambda p: view_tools.get_bi_view(str(p["claim_id"]), database(p)),
-        "get_subrogation_view": lambda p: view_tools.get_subrogation_view(
-            str(p["claim_id"]), database(p)
-        ),
-        "get_pd_view": lambda p: view_tools.get_pd_view(str(p["claim_id"]), database(p)),
-        "get_deny_view": lambda p: view_tools.get_deny_view(str(p["claim_id"]), database(p)),
-        "get_schema": lambda p: impala_tools.get_schema(database(p)),
-        "get_fnol_routing_signals": lambda p: fnol_tools.get_fnol_routing_signals(
-            str(p["fnol_id"]), database(p)
-        ),
-        "write_audit_event": lambda p: audit_tools.append_agent_audit_event(
-            str(p["run_id"]), event(p), database(p)
-        ),
-        "append_agent_audit_event": lambda p: audit_tools.append_agent_audit_event(
-            str(p["run_id"]), event(p), database(p)
-        ),
-        "append_agent_audit_evidence": lambda p: audit_tools.append_agent_audit_evidence(
-            str(p["run_id"]), _json_arg(p.get("evidence_json")), database(p)
-        ),
-        "begin_agent_audit_run": lambda p: audit_tools.begin_agent_audit_run(
-            str(p["run_id"]), database(p), p.get("source_branch")
-        ),
-        "promote_audit_run": lambda p: audit_tools.promote_agent_audit_run(str(p["run_id"]), database(p)),
-        "promote_agent_audit_run": lambda p: audit_tools.promote_agent_audit_run(
-            str(p["run_id"]), database(p)
-        ),
-        "abandon_agent_audit_run": lambda p: audit_tools.abandon_agent_audit_run(
-            str(p["run_id"]), database(p)
-        ),
-        "create_litigation_task": lambda p: litigation_tasks.create_litigation_task(
-            str(p["run_id"]), event(p), database(p)
-        ),
-        "create_pd_task": lambda p: pd_tasks.create_pd_task(str(p["run_id"]), event(p), database(p)),
-        "deny_claim": lambda p: deny_claim.deny_claim(str(p["run_id"]), event(p), database(p)),
-        "record_checkpoint_input": lambda p: checkpoint_tools.record_checkpoint_input(
-            str(p["run_id"]),
-            str(p["entry_id"]),
-            str(p["checkpoint_key"]),
-            str(p["response_value"]),
-            str(p.get("pack_id") or "claims"),
-            database(p),
-            p.get("response_notes"),
-        ),
-        "deny_fnol": lambda p: fnol_writes.deny_fnol(str(p["run_id"]), event(p), database(p)),
-        "close_fnol_incident_only": lambda p: fnol_writes.close_fnol_incident_only(
-            str(p["run_id"]), event(p), database(p)
-        ),
-        "convert_fnol_to_claim": lambda p: fnol_writes.convert_fnol_to_claim(
-            str(p["run_id"]), event(p), database(p)
-        ),
-        "review_fnol": lambda p: fnol_writes.review_fnol(str(p["run_id"]), event(p), database(p)),
-    }
-
-
-def _audit_handlers(audit_tools: Any) -> dict[str, Callable[[dict[str, Any]], str]]:
-    def event(params: dict[str, Any]) -> str:
-        return _json_arg(params.get("event_json"))
-
-    def database(params: dict[str, Any]) -> Any:
-        return params.get("database")
-
-    return {
-        "write_audit_event": lambda p: audit_tools.append_agent_audit_event(
-            str(p["run_id"]), event(p), database(p)
-        ),
-        "append_agent_audit_event": lambda p: audit_tools.append_agent_audit_event(
-            str(p["run_id"]), event(p), database(p)
-        ),
-        "append_agent_audit_evidence": lambda p: audit_tools.append_agent_audit_evidence(
-            str(p["run_id"]), _json_arg(p.get("evidence_json")), database(p)
-        ),
-        "begin_agent_audit_run": lambda p: audit_tools.begin_agent_audit_run(
-            str(p["run_id"]), database(p), p.get("source_branch")
-        ),
-        "promote_audit_run": lambda p: audit_tools.promote_agent_audit_run(str(p["run_id"]), database(p)),
-        "promote_agent_audit_run": lambda p: audit_tools.promote_agent_audit_run(
-            str(p["run_id"]), database(p)
-        ),
-        "abandon_agent_audit_run": lambda p: audit_tools.abandon_agent_audit_run(
-            str(p["run_id"]), database(p)
-        ),
-    }
-
-
-def _finserv_handlers() -> dict[str, Callable[[dict[str, Any]], str]]:
-    from iceberg_mcp_server_finserv.tools import audit_tools, dist_tools, impala_tools, notice_tools
-
-    def event(params: dict[str, Any]) -> str:
-        return _json_arg(params.get("event_json"))
-
-    def database(params: dict[str, Any]) -> Any:
-        return params.get("database")
-
-    handlers = _audit_handlers(audit_tools)
-    handlers.update(
-        {
-            "get_distribution_spine": lambda p: dist_tools.get_distribution_spine(
-                str(p["claim_id"]), database(p)
-            ),
-            "get_distribution_routing_signals": lambda p: dist_tools.get_distribution_routing_signals(
-                str(p["claim_id"]), database(p)
-            ),
-            "get_distribution_exception_view": lambda p: dist_tools.get_distribution_exception_view(
-                str(p["claim_id"]), database(p)
-            ),
-            "get_rmd_view": lambda p: dist_tools.get_rmd_view(str(p["claim_id"]), database(p)),
-            "get_compliance_view": lambda p: dist_tools.get_compliance_view(
-                str(p["claim_id"]), database(p)
-            ),
-            "get_loan_summary_view": lambda p: dist_tools.get_loan_summary_view(
-                str(p["claim_id"]), database(p)
-            ),
-            "get_qdro_details_view": lambda p: dist_tools.get_qdro_details_view(
-                str(p["claim_id"]), database(p)
-            ),
-            "get_schema": lambda p: impala_tools.get_schema(database(p)),
-            "send_client_notice": lambda p: notice_tools.send_client_notice(
-                str(p["run_id"]), event(p), database(p)
-            ),
-        }
-    )
-    return handlers
-
-
-def _underwriting_handlers() -> dict[str, Callable[[dict[str, Any]], str]]:
-    from iceberg_mcp_server_underwriting.tools import audit_tools, impala_tools, uw_tools, uw_writes
-
-    def event(params: dict[str, Any]) -> str:
-        return _json_arg(params.get("event_json"))
-
-    def database(params: dict[str, Any]) -> Any:
-        return params.get("database")
-
-    handlers = _audit_handlers(audit_tools)
-    handlers.update(
-        {
-            "get_submission_spine": lambda p: uw_tools.get_submission_spine(
-                str(p["claim_id"]), database(p)
-            ),
-            "get_submission_routing_signals": lambda p: uw_tools.get_submission_routing_signals(
-                str(p["claim_id"]), database(p)
-            ),
-            "get_senior_uw_referral_context": lambda p: uw_tools.get_senior_uw_referral_context(
-                str(p["claim_id"]), database(p)
-            ),
-            "get_intake_view": lambda p: uw_tools.get_intake_view(
-                str(p["claim_id"]), database(p)
-            ),
-            "get_risk_engineering_view": lambda p: uw_tools.get_risk_engineering_view(
-                str(p["claim_id"]), database(p)
-            ),
-            "get_rating_view": lambda p: uw_tools.get_rating_view(
-                str(p["claim_id"]), database(p)
-            ),
-            "list_underwriter_open_submissions": lambda p: uw_tools.list_underwriter_open_submissions(
-                str(p["party_id"]), database(p)
-            ),
-            "list_low_confidence_fields": lambda p: uw_tools.list_low_confidence_fields(
-                str(p["claim_id"]),
-                database(p),
-                min_confidence_score=p.get("min_confidence_score"),
-            ),
-            "get_schema": lambda p: impala_tools.get_schema(database(p)),
-            "write_submission_decline": lambda p: uw_writes.write_submission_decline(
-                str(p["run_id"]), event(p), database(p)
-            ),
-            "write_quote_issuance": lambda p: uw_writes.write_quote_issuance(
-                str(p["run_id"]), event(p), database(p)
-            ),
-            "write_data_enrichment_request": lambda p: uw_writes.write_data_enrichment_request(
-                str(p["run_id"]), event(p), database(p)
-            ),
-            "write_referral_queue": lambda p: uw_writes.write_referral_queue(
-                str(p["run_id"]), event(p), database(p)
-            ),
-            "record_checkpoint_input": lambda p: _record_checkpoint(p),
-        }
-    )
-    return handlers
+def _import_handler_module(spec: str, pack_root: Path):
+    text = spec.strip()
+    file_path = text.endswith(".py") or "/" in text or text.startswith(".")
+    if not file_path:
+        return importlib.import_module(text)
+    path = (pack_root / text).resolve()
+    try:
+        path.relative_to(pack_root)
+    except ValueError:
+        raise ValueError("handler path escapes the pack") from None
+    if not path.is_file():
+        raise FileNotFoundError(f"handler module not found: {text}")
+    module_name = f"packmod_{pack_root.name}_{path.stem}"
+    existing = sys.modules.get(module_name)
+    if existing is not None and getattr(existing, "__file__", None) == str(path):
+        return existing
+    loaded = importlib.util.spec_from_file_location(module_name, path)
+    if loaded is None or loaded.loader is None:
+        raise ImportError(f"cannot load handler module {text}")
+    module = importlib.util.module_from_spec(loaded)
+    sys.modules[module_name] = module
+    loaded.loader.exec_module(module)
+    return module
 
 
 def _default_query_rows() -> QueryFn:
-    from iceberg_mcp_server_claims.tools.impala_tools import query_rows
+    from entry_ops_mcp.trino_db import query_rows
 
     return query_rows
 
 
 def _default_execute_dml() -> DmlFn:
-    from iceberg_mcp_server_claims.tools.impala_tools import execute_dml
+    from entry_ops_mcp.trino_db import execute_dml
 
     return execute_dml
 
 
 def _record_checkpoint(params: dict[str, Any]) -> str:
-    from iceberg_mcp_server_claims.tools import checkpoint_tools
+    from entry_ops_mcp.checkpoint_writer import record_checkpoint_input
 
-    return checkpoint_tools.record_checkpoint_input(
+    pack_id = str(params.get("pack_id") or "").strip()
+    if not pack_id:
+        return json.dumps({"ok": False, "error": "pack_id is required"})
+    return record_checkpoint_input(
         str(params["run_id"]),
         str(params["entry_id"]),
         str(params["checkpoint_key"]),
         str(params["response_value"]),
-        str(params.get("pack_id") or "underwriting"),
+        pack_id,
         params.get("database"),
         params.get("response_notes"),
     )
 
-
-def _json_arg(value: Any) -> str:
-    if isinstance(value, str):
-        return value
-    return json.dumps(value if value is not None else {}, default=str)
 
 
 def _as_payload(raw: str) -> dict[str, Any]:

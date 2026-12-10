@@ -4,6 +4,9 @@
 version: 1
 package: underwriting
 database: underwriting
+handlers:
+  - iceberg_mcp_server_underwriting.handlers
+  - entry_ops_mcp.audit_writer
 
 reads:
   get_submission_spine:

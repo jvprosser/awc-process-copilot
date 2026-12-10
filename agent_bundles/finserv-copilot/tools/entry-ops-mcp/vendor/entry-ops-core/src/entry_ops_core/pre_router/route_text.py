@@ -33,10 +33,7 @@ DISPATCH = {
     },
 }
 
-_PKG_EXEMPLARS = Path(__file__).resolve().parent / "exemplars.yaml"
-
-
-def _exemplars_path(explicit: str | Path | None = None) -> Path:
+def _exemplars_path(explicit: str | Path | None = None) -> Path | None:
     if explicit:
         return Path(explicit).expanduser().resolve()
     env = os.environ.get("INS_CLAIMS_PRE_ROUTER_EXEMPLARS")
@@ -55,12 +52,32 @@ def _exemplars_path(explicit: str | Path | None = None) -> Path:
             candidate = Path(wf).expanduser() / rel
             if candidate.is_file():
                 return candidate.resolve()
-    return _PKG_EXEMPLARS
+    return None
+
+
+def _no_exemplars(claim_id: str | None) -> dict[str, Any]:
+    cid = (claim_id or "").strip() or None
+    return {
+        "needs_llm": True,
+        "reason": "no_exemplars_for_pack",
+        "method": "no_exemplars",
+        "label": None,
+        "suggested_label": None,
+        "score": 0.0,
+        "margin": 0.0,
+        "coworker": None,
+        "agent_role": None,
+        "next_step": None,
+        "lane": None,
+        "claim_id": cid,
+        "structured_intake_supersedes": bool(cid),
+        "authority": "advisory" if cid else "nl_triage",
+    }
 
 
 def load_catalog(path: str | Path | None = None) -> dict[str, Any]:
     catalog_path = _exemplars_path(path)
-    if not catalog_path.is_file():
+    if catalog_path is None or not catalog_path.is_file():
         raise FileNotFoundError(f"pre-router exemplars not found: {catalog_path}")
     with catalog_path.open(encoding="utf-8") as fh:
         data = yaml.safe_load(fh) or {}
@@ -115,7 +132,10 @@ def route_unstructured(
     intake still wins.
     """
     query = (text or "").strip()
-    index, catalog = get_index(exemplars_path)
+    catalog_path = _exemplars_path(exemplars_path)
+    if catalog_path is None or not catalog_path.is_file():
+        return _no_exemplars(claim_id)
+    index, catalog = get_index(catalog_path)
     hit = cosine_search(query, index) if query else {
         "score": 0.0,
         "margin": 0.0,

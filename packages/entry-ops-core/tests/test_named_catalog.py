@@ -8,7 +8,6 @@ import pytest
 
 from entry_ops_core.named_catalog import (
     _IDENT,
-    HANDLER_NAMES,
     execute,
     load_catalog,
     prepare_sql,
@@ -29,7 +28,7 @@ def test_claims_catalog_labels_are_handler_or_sql():
             labels.append(label)
             assert ("handler" in spec) ^ ("sql" in spec)
             if "handler" in spec:
-                assert spec["handler"] in HANDLER_NAMES
+                assert str(spec["handler"]).strip()
             else:
                 assert (CATALOG.parent / spec["sql"]).is_file()
     assert "get_claim_spine" in labels
@@ -131,40 +130,32 @@ def test_handler_dispatch_does_not_call_other_labels():
     assert result["spine"] == {}
 
 
-def test_missing_package_dispatches_the_claims_handler(monkeypatch):
-    called: list[str] = []
+def test_claims_package_is_bound_onto_the_handler():
+    seen: list[str] = []
 
-    def handlers_for(package: str):
-        called.append(package)
+    def get_claim_spine(params: dict) -> str:
+        seen.append(params["pack_id"])
+        return '{"claim_id": 401, "spine": {}}'
 
-        def get_claim_spine(params: dict) -> str:
-            return '{"claim_id": 401, "spine": {}}'
-
-        return {"get_claim_spine": get_claim_spine}
-
-    monkeypatch.setattr("entry_ops_core.named_catalog._handlers_for", handlers_for)
     result = execute(
         op="query",
         label="get_claim_spine",
         params={"claim_id": "401"},
         catalog_file=CATALOG,
+        handlers={"get_claim_spine": get_claim_spine},
     )
-    assert called == ["claims"]
+    assert seen == ["claims"]
     assert result["named_op"] == "get_claim_spine"
     assert result["spine"] == {}
 
 
-def test_finserv_package_calls_the_finserv_handler(monkeypatch, tmp_path: Path):
-    called: list[str] = []
+def test_finserv_package_is_bound_onto_the_handler(tmp_path: Path):
+    seen: list[str] = []
 
-    def handlers_for(package: str):
-        def write_audit_event(params: dict) -> str:
-            called.append(package)
-            return '{"ok": true}'
+    def write_audit_event(params: dict) -> str:
+        seen.append(params["pack_id"])
+        return '{"ok": true}'
 
-        return {"write_audit_event": write_audit_event}
-
-    monkeypatch.setattr("entry_ops_core.named_catalog._handlers_for", handlers_for)
     catalog = tmp_path / "catalog"
     catalog.mkdir()
     (catalog / "catalog.yaml").write_text(
@@ -178,8 +169,9 @@ def test_finserv_package_calls_the_finserv_handler(monkeypatch, tmp_path: Path):
         label="write_audit_event",
         params={"run_id": "demo-7002", "event_json": "{}"},
         catalog_file=catalog / "catalog.yaml",
+        handlers={"write_audit_event": write_audit_event},
     )
-    assert called == ["finserv"]
+    assert seen == ["finserv"]
     assert result["ok"] is True
     assert result["named_op"] == "write_audit_event"
 
@@ -235,7 +227,7 @@ def test_rollover_fixture_read_and_write():
     assert "Impala" in write["note"]
 
 
-def test_unknown_package_fails_closed(tmp_path: Path):
+def test_unknown_package_name_is_not_an_allow_list(tmp_path: Path):
     catalog = tmp_path / "catalog"
     catalog.mkdir()
     (catalog / "catalog.yaml").write_text(
@@ -243,26 +235,23 @@ def test_unknown_package_fails_closed(tmp_path: Path):
         encoding="utf-8",
     )
     result = execute(op="list", catalog_file=catalog / "catalog.yaml")
-    assert result["ok"] is False
-    assert result["error"] == "unknown package"
-    assert result["package"] == "other"
+    assert result.get("ok") is not False
+    assert result["database"] == "demo"
 
 
-def test_pack_catalog_handlers_are_registered():
-    from entry_ops_core.named_catalog import FINSERV_HANDLERS, UNDERWRITING_HANDLERS
-
+def test_pack_catalog_handlers_are_declared():
     dist = load_catalog(ROOT / "packs" / "retirement_distributions" / "catalog" / "catalog.yaml")
     assert dist["package"] == "finserv"
     assert dist["database"] == "retirement_distributions"
+    assert "iceberg_mcp_server_finserv.handlers" in dist["handlers"]
     uw = load_catalog(ROOT / "packs" / "underwriting" / "catalog" / "catalog.yaml")
     assert uw["package"] == "underwriting"
-    for catalog, allowed in ((dist, FINSERV_HANDLERS), (uw, UNDERWRITING_HANDLERS)):
+    assert "iceberg_mcp_server_underwriting.handlers" in uw["handlers"]
+    for catalog in (dist, uw):
         for section in ("reads", "writes"):
             for spec in catalog[section].values():
                 sources = [key for key in ("handler", "sql", "fixture") if spec.get(key)]
                 assert len(sources) == 1
-                if "handler" in spec:
-                    assert spec["handler"] in allowed
                 assert "fixture" not in spec
 
 

@@ -12,8 +12,8 @@ def validate_claim_graph(case: dict[str, Any], claim_id: int | str) -> dict[str,
     if not isinstance(case, dict):
         raise TypeError("validate_claim_graph expects a case JSON dict")
     pack = current_pack()
-    builder = str((pack.graph.get("builder") if pack is not None else "") or "")
-    if builder == "fnol" or case.get("fnol_exists"):
+    builder = str((pack.graph.get("builder") if pack is not None else "") or "generic")
+    if builder == "fnol":
         checks = [
             {"check": "fnol_exists", "passed": bool(case.get("fnol_exists"))},
             {"check": "has_policy", "passed": bool(case.get("has_policy"))},
@@ -26,7 +26,7 @@ def validate_claim_graph(case: dict[str, Any], claim_id: int | str) -> dict[str,
             "passed": all(c["passed"] for c in checks),
             "checks": checks,
         }
-    if pack is not None and builder == "generic":
+    if builder == "generic":
         ok = bool(case.get("case_exists"))
         return {
             "claim_id": str(claim_id),

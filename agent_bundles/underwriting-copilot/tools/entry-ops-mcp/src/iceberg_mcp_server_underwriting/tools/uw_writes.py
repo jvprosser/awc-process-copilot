@@ -6,7 +6,7 @@ import hashlib
 import json
 from typing import Any, Callable
 
-from iceberg_mcp_server_underwriting.tools.audit_tools import (
+from entry_ops_mcp.audit_writer import (
     _parse_json_arg,
     insert_audit_event_sql,
     validate_run_id,
@@ -126,7 +126,7 @@ def _row_id(run_id: str, submission_id: int | str, kind: str) -> str:
 def _need_dml(execute_dml: DmlFn | None) -> DmlFn:
     if execute_dml is not None:
         return execute_dml
-    from iceberg_mcp_server_underwriting.tools.impala_tools import execute_dml as _dml
+    from entry_ops_mcp.trino_db import execute_dml as _dml
 
     return _dml
 

@@ -7,11 +7,8 @@ import os
 from typing import Any, Callable
 
 from iceberg_mcp_server_claims.tools import claim_sql
-from iceberg_mcp_server_claims.tools.checkpoint_tools import (
-    checkpoints_from_rows,
-    latest_checkpoint_sql,
-    subrogation_amounts_sql,
-)
+from entry_ops_mcp.checkpoint_writer import checkpoints_from_rows, latest_checkpoint_sql
+from iceberg_mcp_server_claims.tools.checkpoint_tools import subrogation_amounts_sql
 
 
 QueryFn = Callable[[str], list[dict[str, Any]]]
@@ -48,7 +45,7 @@ def get_claim_spine(
     """
     qr = query_rows
     if qr is None:
-        from iceberg_mcp_server_claims.tools.impala_tools import query_rows as _qr
+        from entry_ops_mcp.trino_db import query_rows as _qr
 
         qr = _qr
     db = claim_sql.validate_ident(_default_database(database), "database")
@@ -116,7 +113,7 @@ def get_claim_routing_signals(
     """
     qr = query_rows
     if qr is None:
-        from iceberg_mcp_server_claims.tools.impala_tools import query_rows as _qr
+        from entry_ops_mcp.trino_db import query_rows as _qr
 
         qr = _qr
     db = claim_sql.validate_ident(_default_database(database), "database")
@@ -142,7 +139,7 @@ def get_claim_routing_signals(
 
     try:
         if query_rows is None:
-            from iceberg_mcp_server_claims.tools.impala_tools import refresh_table
+            from entry_ops_mcp.trino_db import refresh_table
 
             for table in (
                 "loss_driver",
@@ -217,7 +214,7 @@ def list_adjuster_open_claims(
     """Return non-CLOSED claims currently assigned to an adjuster."""
     qr = query_rows
     if qr is None:
-        from iceberg_mcp_server_claims.tools.impala_tools import query_rows as _qr
+        from entry_ops_mcp.trino_db import query_rows as _qr
 
         qr = _qr
     db = claim_sql.validate_ident(_default_database(database), "database")

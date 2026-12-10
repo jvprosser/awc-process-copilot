@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from entry_ops_core.mcp_facade import IcebergFacade
 from entry_ops_core.pack import Pack
 from entry_ops_core.studio_io import normalize_signals_payload, normalize_spine_payload
 
@@ -13,18 +12,12 @@ from entry_ops_core.studio_io import normalize_signals_payload, normalize_spine_
 def build_claim_graph(
     claim_id: int | str,
     *,
-    iceberg: IcebergFacade | None = None,
     spine: dict[str, Any] | str | None = None,
     signals: dict[str, Any] | str | None = None,
-    database: str = "car_insurance_claims",
 ) -> dict[str, Any]:
     """Return a case JSON document (Studio tool name unchanged)."""
     if spine is None:
-        if iceberg is None:
-            raise ValueError("Provide iceberg facade or spine dict")
-        spine = iceberg.get_claim_spine(claim_id, database=database)
-    if signals is None and iceberg is not None:
-        signals = iceberg.get_claim_routing_signals(claim_id, database=database)
+        raise ValueError("Provide spine dict")
     spine_n = normalize_spine_payload(spine or {})
     if spine_n.get("fnol_id") is not None:
         return build_fnol_case(claim_id, spine=spine, signals=signals or {})

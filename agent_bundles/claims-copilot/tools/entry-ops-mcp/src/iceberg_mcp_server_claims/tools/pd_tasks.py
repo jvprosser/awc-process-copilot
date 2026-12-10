@@ -7,7 +7,7 @@ import json
 import os
 from typing import Any, Callable
 
-from iceberg_mcp_server_claims.tools.audit_tools import (
+from entry_ops_mcp.audit_writer import (
     _parse_json_arg,
     insert_audit_event_sql,
     validate_run_id,
@@ -156,7 +156,7 @@ def _police_letter(incident: str) -> tuple[str, str, str]:
 def _need_query(query_rows: QueryFn | None) -> QueryFn:
     if query_rows is not None:
         return query_rows
-    from iceberg_mcp_server_claims.tools.impala_tools import query_rows as _qr
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     return _qr
 
@@ -164,7 +164,7 @@ def _need_query(query_rows: QueryFn | None) -> QueryFn:
 def _need_dml(execute_dml: DmlFn | None) -> DmlFn:
     if execute_dml is not None:
         return execute_dml
-    from iceberg_mcp_server_claims.tools.impala_tools import execute_dml as _dml
+    from entry_ops_mcp.trino_db import execute_dml as _dml
 
     return _dml
 

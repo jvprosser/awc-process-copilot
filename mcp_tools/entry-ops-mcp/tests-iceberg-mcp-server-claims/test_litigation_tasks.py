@@ -34,7 +34,7 @@ def test_create_litigation_task_ok(monkeypatch):
         return "OK"
 
     monkeypatch.setattr(
-        "iceberg_mcp_server_claims.tools.impala_tools.execute_dml",
+        "entry_ops_mcp.trino_db.execute_dml",
         fake_dml,
     )
     raw = litigation_tasks.create_litigation_task(

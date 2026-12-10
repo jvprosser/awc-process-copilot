@@ -49,7 +49,7 @@ def test_rollover_write_does_not_open_trino(monkeypatch):
     def explode(*_args, **_kwargs):
         raise AssertionError("Trino was opened for a fixture pack")
 
-    monkeypatch.setattr("named_catalog_mcp.trino_client.connect", explode)
+    monkeypatch.setattr("entry_ops_mcp.trino_db.connect", explode)
     result = run_named_write(
         "retirement_rollovers",
         "write_audit_event",

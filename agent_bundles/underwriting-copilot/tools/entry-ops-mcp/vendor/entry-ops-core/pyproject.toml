@@ -24,9 +24,6 @@ packages = ["src/entry_ops_core"]
 [tool.hatch.build.targets.wheel.sources]
 "src/entry_ops_core" = "entry_ops_core"
 
-[tool.hatch.build.targets.wheel.force-include]
-"src/entry_ops_core/pre_router/exemplars.yaml" = "entry_ops_core/pre_router/exemplars.yaml"
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]

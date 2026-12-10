@@ -59,7 +59,7 @@ def get_distribution_spine(
     *,
     query_rows: QueryFn | None = None,
 ) -> str:
-    from iceberg_mcp_server_finserv.tools.impala_tools import query_rows as _qr
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     qr = query_rows or _qr
     db = dist_sql.validate_ident(_default_database(database), "database")
@@ -96,7 +96,7 @@ def get_distribution_routing_signals(
     *,
     query_rows: QueryFn | None = None,
 ) -> str:
-    from iceberg_mcp_server_finserv.tools.impala_tools import query_rows as _qr
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     qr = query_rows or _qr
     db = dist_sql.validate_ident(_default_database(database), "database")
@@ -175,7 +175,7 @@ def get_distribution_exception_view(
     *,
     query_rows: QueryFn | None = None,
 ) -> str:
-    from iceberg_mcp_server_finserv.tools.impala_tools import query_rows as _qr
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     qr = query_rows or _qr
     db = dist_sql.validate_ident(_default_database(database), "database")
@@ -210,7 +210,7 @@ def get_rmd_view(
     *,
     query_rows: QueryFn | None = None,
 ) -> str:
-    from iceberg_mcp_server_finserv.tools.impala_tools import query_rows as _qr
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     qr = query_rows or _qr
     db = dist_sql.validate_ident(_default_database(database), "database")
@@ -246,7 +246,7 @@ def get_compliance_view(
     *,
     query_rows: QueryFn | None = None,
 ) -> str:
-    from iceberg_mcp_server_finserv.tools.impala_tools import query_rows as _qr
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     qr = query_rows or _qr
     db = dist_sql.validate_ident(_default_database(database), "database")
@@ -286,7 +286,7 @@ def get_loan_summary_view(
     *,
     query_rows: QueryFn | None = None,
 ) -> str:
-    from iceberg_mcp_server_finserv.tools.impala_tools import query_rows as _qr
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     qr = query_rows or _qr
     db = dist_sql.validate_ident(_default_database(database), "database")
@@ -320,7 +320,7 @@ def get_qdro_details_view(
     *,
     query_rows: QueryFn | None = None,
 ) -> str:
-    from iceberg_mcp_server_finserv.tools.impala_tools import query_rows as _qr
+    from entry_ops_mcp.trino_db import query_rows as _qr
 
     qr = query_rows or _qr
     db = dist_sql.validate_ident(_default_database(database), "database")

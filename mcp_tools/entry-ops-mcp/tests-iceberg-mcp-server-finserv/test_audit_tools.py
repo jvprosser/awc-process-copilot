@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from iceberg_mcp_server_finserv.tools import audit_tools
+from entry_ops_mcp import audit_writer as audit_tools
 
 
 def test_begin_agent_audit_run_table_append():

@@ -17,6 +17,8 @@ class Pack:
     schema: str = "ontology/claims.json"
     playbook: str = "playbook/playbook.yaml"
     exemplars: str = "exemplars.yaml"
+    entry_type: str = ""
+    intake: dict[str, Any] = field(default_factory=dict)
     graph: dict[str, Any] = field(default_factory=dict)
     catalog: dict[str, Any] = field(default_factory=dict)
     cosine_labels: tuple[str, ...] = ()
@@ -59,6 +61,8 @@ def load_pack(root: str | Path) -> Pack:
         ),
         playbook=str(raw.get("playbook") or "playbook/playbook.yaml"),
         exemplars=str(raw.get("exemplars") or "exemplars.yaml"),
+        entry_type=str(raw.get("entry_type") or ""),
+        intake=dict(raw.get("intake") or {}),
         graph=dict(raw.get("graph") or {}),
         catalog=dict(raw.get("catalog") or {}),
         cosine_labels=tuple(raw.get("cosine_labels") or ()),

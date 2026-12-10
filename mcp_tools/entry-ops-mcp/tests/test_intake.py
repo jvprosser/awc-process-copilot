@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from entry_ops_mcp.intake import intake_and_route, list_open_entries, record_checkpoint_and_route
-from iceberg_mcp_server_claims.tools.checkpoint_tools import record_checkpoint_input
+from entry_ops_mcp.checkpoint_writer import record_checkpoint_input
 from named_catalog_mcp.server import run_named_write
 
 FIELDS = (

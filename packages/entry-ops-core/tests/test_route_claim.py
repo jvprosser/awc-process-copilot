@@ -7,7 +7,6 @@ from pathlib import Path
 from entry_ops_core.graph.build_claim_graph import build_claim_graph
 from entry_ops_core.graph.route_claim import route_claim
 from entry_ops_core.graph.validate_graph import validate_claim_graph
-from entry_ops_core.mcp_facade.iceberg_sql import fnol_spine_sql
 
 FNOL_PLAYBOOK = (
     Path(__file__).resolve().parents[3] / "packs" / "fnol" / "playbook" / "playbook.yaml"
@@ -628,7 +627,8 @@ def _signals_fnol_88(**overrides: object) -> dict:
     return row
 
 
-def test_route_fnol_88_incident_only():
+def test_route_fnol_88_incident_only(monkeypatch):
+    monkeypatch.setenv("PACK_ROOT", str(FNOL_PLAYBOOK.parent.parent))
     case = build_claim_graph(88, spine=_spine_fnol_88(), signals=_signals_fnol_88())
     report = validate_claim_graph(case, 88)
     assert report["passed"] is True
@@ -717,6 +717,13 @@ def test_route_claim_401_skips_fnol_probes():
 
 
 def test_fnol_spine_sql_joins_matching_coverage_only():
-    sql = fnol_spine_sql(88, "car_insurance_claims")
+    sql = (
+        Path(__file__).resolve().parents[3]
+        / "packs"
+        / "fnol"
+        / "catalog"
+        / "sql"
+        / "get_fnol_spine.sql"
+    ).read_text(encoding="utf-8")
     assert "pc.coverage_id = cov.coverage_id" in sql
     assert sql.index("coverage cov") < sql.index("policy_coverage pc")

@@ -1,4 +1,5 @@
 id: retirement_rollovers
+entry_type: rollover
 case_id_param: claim_id
 ontology: ontology/rollovers.json
 playbook: playbook/playbook.yaml
@@ -17,6 +18,9 @@ graph:
   booleans:
     - missing_spousal_consent
     - missing_required_docs
+intake:
+  spine_label: get_rollover_spine
+  signals_label: get_rollover_routing_signals
 catalog:
   fixture_writes: true
   reads:
