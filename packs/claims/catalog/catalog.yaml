@@ -72,22 +72,6 @@ reads:
     shape: adjuster_claims
     binds: [party_id]
 writes:
-  write_audit_event:
-    required:
-    - run_id
-    - event_json
-    optional:
-    - database
-    summary: Insert one audit event
-    handler: write_audit_event
-  append_agent_audit_event:
-    required:
-    - run_id
-    - event_json
-    optional:
-    - database
-    summary: Insert one audit event
-    handler: append_agent_audit_event
   append_agent_audit_evidence:
     required:
     - run_id

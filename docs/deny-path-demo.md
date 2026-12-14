@@ -140,7 +140,7 @@ New Orchestrator chat (status is already `DENIED`):
 Please process claim 404.
 ```
 
-**Pass:** `next_step=DenyAudit`, `agent_role=DenyAgent`, probe **R1.1d**. View `get_deny_view`, then `write_audit_event` + `promote_audit_run`. **Do not** call `deny_claim` again. Promote may return `mode=table_append`.
+**Pass:** `next_step=DenyAudit`, `agent_role=DenyAgent`, probe **R1.1d**. View `get_deny_view`, then `record_audit_event` (playbook `write` is still `write_audit_event`) and `run_named_write` `promote_audit_run`. **Do not** call `deny_claim` again. Promote may return `mode=table_append`.
 
 ```sql
 SELECT claim_id, claim_status_code

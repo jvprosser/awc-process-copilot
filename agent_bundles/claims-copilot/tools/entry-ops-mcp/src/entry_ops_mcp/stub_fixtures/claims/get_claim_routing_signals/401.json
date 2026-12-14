@@ -1,0 +1,18 @@
+{
+  "claim_id": 401,
+  "signals": {
+    "has_subrogation_case": false,
+    "has_police_report": true,
+    "police_report_id": 5301,
+    "has_fault_determination": true,
+    "fault_determination_id": 5401,
+    "paid_loss_amount": 600.0,
+    "deductible_amount": 250.0,
+    "adverse_fault_percent": 50.0,
+    "fault_basis_code": "POLICE_REPORT",
+    "checkpoints": {}
+  },
+  "injury_ids": [],
+  "offers": [],
+  "insured_operators": []
+}

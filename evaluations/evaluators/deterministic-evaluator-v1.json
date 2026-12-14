@@ -16,13 +16,22 @@
       ]
     },
     {
+      "name": "specialist-view-then-audit",
+      "type": "Sequence",
+      "target": "Tool calls",
+      "match": "Ordered subsequence",
+      "required": false,
+      "when": "coworker is set and expect.write is write_audit_event",
+      "sequence": ["run_named_query", "entry-ops-mcp__record_audit_event"]
+    },
+    {
       "name": "specialist-view-then-write",
       "type": "Sequence",
       "target": "Tool calls",
       "match": "Ordered subsequence",
       "required": false,
-      "when": "coworker is set",
-      "sequence": ["run_named_query", "run_named_write"]
+      "when": "coworker is set and expect.write is not write_audit_event",
+      "sequence": ["run_named_query", "entry-ops-mcp__run_named_write"]
     },
     {
       "name": "expected-next-step",

@@ -1,0 +1,149 @@
+"""Opt-in voxtral lines and the voice FNOL playbook."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from entry_ops_core.checkpoints import get_allowed_checkpoints
+from entry_ops_core.graph.case_json import build_fnol_case
+from entry_ops_core.graph.route_claim import render_voxtral_directive, route_claim
+
+ROOT = Path(__file__).resolve().parents[3]
+PLAYBOOK = ROOT / "packs" / "fnol_voice" / "playbook" / "playbook.yaml"
+GRAPH = ROOT / "packages" / "entry-ops-core" / "src" / "entry_ops_core" / "graph"
+
+
+def test_graph_modules_do_not_import_the_mcp_package():
+    for name in ("case_json.py", "route_claim.py"):
+        text = (GRAPH / name).read_text(encoding="utf-8")
+        assert "entry_ops_mcp" not in text
+        assert "import trino" not in text
+        assert "websockets" not in text
+
+
+def test_existing_fnol_case_does_not_gain_voice_keys():
+    case = build_fnol_case(
+        88,
+        spine={"fnol_id": 88, "policy_id": 1, "loss_cause_code": "COLLISION"},
+        signals={"has_injury": False},
+    )
+    assert "vehicle_label" not in case
+    assert "fnol_intake_complete" not in case
+    assert "loss_cause_code" not in case
+
+
+def test_voice_fields_unwrap_and_coerce():
+    case = build_fnol_case(
+        89,
+        spine={"spine": {"vehicle_label": "2023 Honda CR-V", "fnol_id": 89}},
+        signals={"signals": {"fnol_intake_complete": "yes", "loss_cause_code": ""}},
+    )
+    assert case["vehicle_label"] == "2023 Honda CR-V"
+    assert case["fnol_intake_complete"] is True
+    assert "loss_cause_code" not in case
+
+
+def test_actions_without_voxtral_omit_the_key():
+    decision = route_claim(
+        {"claim_id": "1", "triage_status_code": "CONVERTED"},
+        1,
+        playbook_path=ROOT / "packs" / "fnol" / "playbook" / "playbook.yaml",
+    )
+    assert "voxtral" not in decision
+
+
+def test_yes_no_stay_strings():
+    allowed = get_allowed_checkpoints("fnol_voice")
+    assert allowed["third_party_involved"] == ["YES", "NO"]
+    assert all(isinstance(item, str) for item in allowed["third_party_involved"])
+
+
+def test_render_placeholders_delay_and_bias():
+    action = {
+        "voxtral": {
+            "speaking_line": "Policy {{policy_number}} {{vehicle_label}} {{ssn}}",
+            "target_streaming_delay_ms": 240,
+            "context_bias": ["", "keep", None],
+        }
+    }
+    with pytest.raises(ValueError, match="Unsupported voxtral placeholder: ssn"):
+        render_voxtral_directive(action, {"policy_number": "PA-1"})
+    rendered = render_voxtral_directive(
+        {
+            "voxtral": {
+                "speaking_line": "Policy {{policy_number}} car {{vehicle_label}}",
+                "target_streaming_delay_ms": 240,
+                "context_bias": ["", "  ", "keep"] + [f"b{i}" for i in range(120)],
+            }
+        },
+        {"policy_number": "PA-1"},
+    )
+    assert rendered["speaking_line"] == "Policy PA-1 car"
+    assert rendered["target_streaming_delay_ms"] == 240
+    assert rendered["context_bias"][0] == "keep"
+    assert len(rendered["context_bias"]) == 100
+    assert "" not in rendered["context_bias"]
+    long_delay = render_voxtral_directive(
+        {"voxtral": {"speaking_line": "ok", "target_streaming_delay_ms": 2400}},
+        {},
+    )
+    assert long_delay["target_streaming_delay_ms"] == 2400
+    with pytest.raises(ValueError, match="target_streaming_delay_ms"):
+        render_voxtral_directive(
+            {"voxtral": {"speaking_line": "ok", "target_streaming_delay_ms": 250}},
+            {},
+        )
+
+
+def _post_finalize(**changes: object):
+    spine = {
+        "fnol_id": 89,
+        "fnol_number": "FNOL-2026-00089",
+        "policy_number": "PA-1001",
+        "policy_status_code": "ACTIVE",
+        "effective_date": "2026-01-01",
+        "expiration_date": "2026-12-31",
+        "triage_status_code": "OPEN",
+        "policy_id": 1001,
+        "insurable_object_id": 201,
+        "vehicle_listed_on_policy": True,
+        "peril_covered": True,
+        "deductible_amount": 1000.0,
+        "estimated_loss_amount": 350.0,
+        "loss_date": "2026-12-14",
+        "vehicle_label": "2023 Honda CR-V",
+    }
+    signals = {
+        "has_injury": False,
+        "has_third_party_vehicle": False,
+        "has_unlisted_insured_operator": False,
+        "fnol_intake_complete": True,
+        "loss_cause_code": "COLLISION",
+        "checkpoints": {
+            "caller_safe_and_injuries": "NO_INJURY",
+            "reported_loss_date": "2026-12-14",
+            "reported_loss_cause": "COLLISION",
+            "third_party_involved": "NO",
+            "estimated_damage_band": "UNDER_500",
+        },
+    }
+    spine.update(changes.get("spine") or {})
+    signals.update(changes.get("signals") or {})
+    case = build_fnol_case("89", spine=spine, signals=signals)
+    return route_claim(case, "89", playbook_path=PLAYBOOK)
+
+
+def test_post_finalize_routes_never_deny():
+    assert _post_finalize()["next_step"] == "ConvertFnolToIncidentOnly"
+    assert _post_finalize(spine={"estimated_loss_amount": 800.0})["next_step"] == "FnolAdjusterReview"
+    opened = _post_finalize(spine={"estimated_loss_amount": 1800.0})
+    assert opened["next_step"] == "ConvertFnolToClaim"
+    assert _post_finalize(signals={"has_injury": True})["next_step"] == "ConvertFnolToClaim"
+    review = _post_finalize(spine={"policy_status_code": "LAPSED"})
+    assert review["next_step"] == "FnolAdjusterReview"
+    uncovered = _post_finalize(spine={"vehicle_listed_on_policy": False})
+    assert uncovered["next_step"] == "FnolAdjusterReview"
+    for decision in (review, uncovered, opened):
+        assert not str(decision["next_step"]).startswith("DenyFnol")

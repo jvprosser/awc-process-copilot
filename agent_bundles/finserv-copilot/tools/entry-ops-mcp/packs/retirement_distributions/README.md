@@ -25,7 +25,7 @@ Live lake: `ddl/trino_iceberg/retirement_distributions_*.sql`. The bundle is `ag
 
 Read: `get_distribution_spine`, `get_distribution_routing_signals`, `get_distribution_exception_view`, `get_rmd_view`, `get_compliance_view`, `get_loan_summary_view`, `get_qdro_details_view`, `get_schema`.
 
-Write: `write_audit_event`, `promote_audit_run`, `begin_agent_audit_run`, `append_agent_audit_event`, `append_agent_audit_evidence`, `abandon_agent_audit_run`, `send_client_notice`.
+Write: `promote_audit_run`, `begin_agent_audit_run`, `append_agent_audit_evidence`, `abandon_agent_audit_run`, `send_client_notice`. Audit inserts are `record_audit_event`, not a catalog label. Playbooks still say `write: write_audit_event`.
 
 `entry_id` is `distribution_request.distribution_request_id` (seed **7001**, **7002**, **7003**, **7011–7017**). The catalog still names that field `claim_id`.
 

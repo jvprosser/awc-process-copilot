@@ -24,6 +24,8 @@ priorities:
 - R3.2
 - R3.4
 - R4.1a
+- R4.1a_pursue_reason
+- R4.1a_waive_reason
 - R4.1b
 - R4.1
 - R4.3
@@ -177,6 +179,24 @@ probes:
     when_false: Waiver decision is not required
     cel: subrogation_indicator == true && has_subrogation_case == false && net_recoverable_amount
       < 1000 && checkpoints.subro_waiver_approved == ""
+  R4.1a_pursue_reason:
+    form: ASK
+    title: Request subrogation pursuit rationale below threshold
+    when_true: Net recoverable amount is under $1,000 and PURSUE was selected without
+      a rationale; request pursuit reason.
+    when_false: No below-threshold pursuit rationale required.
+    cel: subrogation_indicator == true && has_subrogation_case == false && net_recoverable_amount
+      < 1000 && checkpoints.subro_waiver_approved == "PURSUE" && subro_decision_has_notes
+      == false && checkpoints.subro_override_reason == ""
+  R4.1a_waive_reason:
+    form: ASK
+    title: Request subrogation waiver rationale at or above threshold
+    when_true: Net recoverable amount is $1,000 or more and WAIVE was selected without
+      a rationale; request waiver reason.
+    when_false: No above-threshold waiver rationale required.
+    cel: subrogation_indicator == true && has_subrogation_case == false && net_recoverable_amount
+      >= 1000 && checkpoints.subro_waiver_approved == "WAIVE" && subro_decision_has_notes
+      == false && checkpoints.subro_override_reason == ""
   R4.1b:
     form: ASK
     title: Subrogation waived
@@ -442,15 +462,53 @@ actions:
   R4.1a:
   - when: ASK_TRUE
     step: RequestSubroDecision
-    agent: HumanReviewAgent
+    agent: SubrogationAgent
+    coworker: Subrogation Agent
     lane: PD
     terminal: true
     checkpoint_key: subro_waiver_approved
     checkpoint_prompt: Net recoverable amount is under $1,000. Review the figures above
-      and choose whether to pursue subrogation (PURSUE) or waive it (WAIVE).
+      and choose whether to pursue subrogation (PURSUE) or waive it (WAIVE). Include
+      a brief reason if choosing PURSUE.
     allowed_values:
     - PURSUE
     - WAIVE
+    checkpoint_context_fields:
+    - loss_date
+    - paid_loss_amount
+    - deductible_amount
+    - adverse_fault_percent
+    - fault_basis_code
+    - net_recoverable_amount
+  R4.1a_pursue_reason:
+  - when: ASK_TRUE
+    step: RequestSubroPursueReason
+    agent: SubrogationAgent
+    coworker: Subrogation Agent
+    lane: PD
+    terminal: true
+    checkpoint_key: subro_override_reason
+    checkpoint_prompt: Net recoverable amount is under $1,000, which is below the standard
+      pursuit threshold. Please provide a brief reason for pursuing subrogation (e.g.,
+      repeat adverse carrier, clear liability, policy precedent).
+    checkpoint_context_fields:
+    - loss_date
+    - paid_loss_amount
+    - deductible_amount
+    - adverse_fault_percent
+    - fault_basis_code
+    - net_recoverable_amount
+  R4.1a_waive_reason:
+  - when: ASK_TRUE
+    step: RequestSubroWaiveReason
+    agent: SubrogationAgent
+    coworker: Subrogation Agent
+    lane: PD
+    terminal: true
+    checkpoint_key: subro_override_reason
+    checkpoint_prompt: Net recoverable amount is $1,000 or more, which meets the standard
+      pursuit threshold. Please provide a brief reason for waiving subrogation (e.g.,
+      uncollectible party, disputed liability, contractual waiver).
     checkpoint_context_fields:
     - loss_date
     - paid_loss_amount

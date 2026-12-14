@@ -14,6 +14,7 @@
         "pre_route_text",
         "list_open_entries",
         "run_named_query",
+        "record_audit_event",
         "run_named_write",
         "save_entry_artifact"
       ]
@@ -23,7 +24,8 @@
     "knox_jwt": {"type": "string", "sensitive": true},
     "trino_host": {"type": "string", "sensitive": false},
     "trino_catalog": {"type": "string", "sensitive": false},
-    "trino_jwt_audience": {"type": "string", "sensitive": false}
+    "trino_jwt_audience": {"type": "string", "sensitive": false},
+    "trino_stub_mode": {"type": "string", "sensitive": false}
   },
   "permissions": [
     {"action": "allow", "tool": "entry-ops-mcp__intake_and_route"},
@@ -31,6 +33,7 @@
     {"action": "allow", "tool": "entry-ops-mcp__pre_route_text"},
     {"action": "allow", "tool": "entry-ops-mcp__list_open_entries"},
     {"action": "allow", "tool": "entry-ops-mcp__run_named_query"},
+    {"action": "allow", "tool": "entry-ops-mcp__record_audit_event"},
     {"action": "ask", "tool": "entry-ops-mcp__run_named_write"},
     {"action": "allow", "tool": "entry-ops-mcp__save_entry_artifact"}
   ]

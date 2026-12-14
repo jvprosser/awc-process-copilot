@@ -1,0 +1,17 @@
+{
+  "claim_id": 402,
+  "claim_number": "CLM-2025-000402",
+  "claim_status_code": "OPEN",
+  "litigation_indicator": true,
+  "subrogation_indicator": false,
+  "fraudulent_claim_indicator": false,
+  "policy_id": 1001,
+  "policy_number": "PA-1001",
+  "insurable_object_id": 201,
+  "policy_covers_vehicle": true,
+  "coverage_type_code": "COLLISION",
+  "roles": [
+    {"claim_party_role_id": 6001, "role_type_code": "INSURED", "party_id": 1},
+    {"claim_party_role_id": 6002, "role_type_code": "ADJUSTER", "party_id": 4}
+  ]
+}

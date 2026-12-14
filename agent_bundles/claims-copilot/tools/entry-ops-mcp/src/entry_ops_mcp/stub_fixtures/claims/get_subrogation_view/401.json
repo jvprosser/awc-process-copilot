@@ -1,0 +1,10 @@
+{
+  "claim_id": 401,
+  "subrogation": {
+    "has_subrogation_case": false,
+    "paid_loss_amount": 600.0,
+    "deductible_amount": 250.0,
+    "adverse_fault_percent": 50.0,
+    "fault_basis_code": "POLICE_REPORT"
+  }
+}

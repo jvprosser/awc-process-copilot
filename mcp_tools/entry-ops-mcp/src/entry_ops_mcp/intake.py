@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 from typing import Any, Callable
+from uuid import uuid4
 
 from entry_ops_core.entry import build_entry_graph, resolve_pack, route_entry, validate_entry_graph
 from entry_ops_core.named_catalog import load_catalog
@@ -106,6 +108,10 @@ def intake_and_route(
     signals = run(pack_id, "query", signals_label, str(entry_id))
     if _is_error(signals):
         return signals
+    from entry_ops_mcp.stub_store import is_stub_mode
+
+    if is_stub_mode():
+        signals = _merge_stub_checkpoints(pack_id, str(entry_id), signals)
     try:
         built = build_entry_graph(pack_id, entry_type, entry_id, spine, signals)
         case = json.loads(Path(built["artifact_path"]).read_text(encoding="utf-8"))
@@ -120,11 +126,40 @@ def intake_and_route(
         route["routing_mode"] = "parallel_lanes"
         route["blocking_route"] = _strip_leaks(decision.get("blocking_route"))
         route["active_lanes"] = _strip_leaks(decision.get("active_lanes") or [])
+    if isinstance(decision.get("voxtral"), dict):
+        route["voxtral"] = decision["voxtral"]
     route["pack_id"] = pack_id
     route["entry_type"] = entry_type
     route["entry_id"] = str(entry_id)
+    route["run_id"] = f"run-{pack_id}-{entry_id}-{uuid4().hex[:8]}"
     route["validation"] = {"valid": True}
     return route
+
+
+def _merge_stub_checkpoints(
+    pack_id: str, entry_id: str, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """Overlay checkpoint answers on the inner signals object the builder reads."""
+    from entry_ops_mcp.stub_store import get_checkpoint, get_latest_checkpoints
+
+    if not isinstance(payload, dict):
+        return payload
+    payload = copy.deepcopy(payload)
+    inner = payload.get("signals")
+    target = inner if isinstance(inner, dict) else payload
+    latest = get_latest_checkpoints(pack_id, entry_id)
+    if latest:
+        current = target.get("checkpoints")
+        merged = dict(current) if isinstance(current, dict) else {}
+        merged.update(latest)
+        target["checkpoints"] = {
+            str(key): "" if value is None else str(value)
+            for key, value in merged.items()
+            if str(key) != "response_notes"
+        }
+    row = get_checkpoint(pack_id, entry_id, "subro_waiver_approved") or {}
+    target["subro_decision_has_notes"] = bool(str(row.get("response_notes") or "").strip())
+    return payload
 
 
 def _strip_leaks(value: Any) -> Any:
@@ -143,10 +178,10 @@ def record_checkpoint_and_route(
     pack_id: str,
     entry_type: str,
     entry_id: str,
-    run_id: str,
-    checkpoint_key: str,
-    response_value: str,
-    response_notes: str | None = None,
+    run_id: str = "",
+    checkpoint_key: str = "",
+    response_value: str = "",
+    response_notes: str = "",
     *,
     query: QueryFn | None = None,
     write_checkpoint: WriteFn | None = None,
@@ -174,6 +209,35 @@ def record_checkpoint_and_route(
     route = intake_and_route(pack_id, entry_type, entry_id, query=query)
     route["checkpoint_write"] = {"ok": True, "checkpoint_id": written.get("checkpoint_id")}
     return route
+
+
+def record_checkpoints_and_route(
+    pack_id: str,
+    entry_type: str,
+    entry_id: str,
+    updates: list[dict[str, str]],
+    run_id: str = "",
+    *,
+    query: QueryFn | None = None,
+) -> dict[str, Any]:
+    """Write a checkpoint batch in Python, then intake the same entry once."""
+    loaded = _load(pack_id)
+    if isinstance(loaded, dict):
+        return loaded
+    expected = loaded.entry_type.strip()
+    if not expected or (entry_type or "").strip() != expected:
+        return {
+            "ok": False,
+            "error": "pack_id and entry_type are not a legal pair",
+            "pack_id": pack_id,
+            "entry_type": entry_type,
+        }
+    from entry_ops_mcp.checkpoint_writer import record_checkpoints_batch
+
+    written = record_checkpoints_batch(pack_id, str(entry_id), updates, run_id=run_id)
+    if not written.get("ok"):
+        return written
+    return intake_and_route(pack_id, entry_type, entry_id, query=query)
 
 
 def list_open_entries(

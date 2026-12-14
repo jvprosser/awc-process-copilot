@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from entry_ops_mcp.audit_writer import record_audit_event
 from named_catalog_mcp.server import run_named_query, run_named_write
 from named_catalog_mcp.trino_client import normalize_sql, quote_ident, require_jwt
 
@@ -50,10 +51,13 @@ def test_rollover_write_does_not_open_trino(monkeypatch):
         raise AssertionError("Trino was opened for a fixture pack")
 
     monkeypatch.setattr("entry_ops_mcp.trino_db.connect", explode)
-    result = run_named_write(
+    result = record_audit_event("retirement_rollovers", "demo", "{}")
+    assert result["fixture"] is True
+    assert result["mode"] == "fixture"
+    blocked = run_named_write(
         "retirement_rollovers",
         "write_audit_event",
         {"run_id": "demo", "event_json": "{}"},
     )
-    assert result["fixture"] is True
-    assert result["mode"] == "fixture"
+    assert blocked["ok"] is False
+    assert "record_audit_event" in blocked["error"]

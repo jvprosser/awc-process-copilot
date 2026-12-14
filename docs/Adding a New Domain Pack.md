@@ -79,7 +79,6 @@ database: loan_underwriting          # Required for Trino packs; omit only if pa
 
 handlers:                            # Optional; pack-relative .py path or dotted module path
   - handlers/loan_handlers.py
-  - entry_ops_mcp.audit_writer
 
 reads:
   get_loan_spine:
@@ -107,13 +106,12 @@ writes:
     handler: write_loan_condition
     required: [entry_id, condition_type]
     optional: [notes, run_id]
-  write_audit_event:
-    handler: write_audit_event
-    required: [run_id, event_json]
 
 ```
 
-> **Fixture-only packs:** To run a pack without Trino, set `package: fixtures` in `catalog.yaml`. Configure each read label with `fixture: fixtures/<label>` (pointing to a directory of `{claim_id}.json` files; `entry_id` is copied onto `claim_id` before lookup) and each write label with `fixture_write: true`. Fixture packs never open Trino, and fixture writes return `{"ok": true, "fixture": true}`.
+> **Audit inserts are not a catalog write.** Keep `write: write_audit_event` on the playbook action. The specialist calls `record_audit_event(pack_id, run_id, event_json)`. Do not add `write_audit_event` or `append_agent_audit_event` to a Trino catalog. `run_named_write` rejects both labels. Domain writes (`promote_audit_run`, and the rest) stay on `run_named_write`.
+
+> **Fixture-only packs:** To run a pack without Trino, set `package: fixtures` in `catalog.yaml`. Configure each read label with `fixture: fixtures/<label>` (pointing to a directory of `{claim_id}.json` files; `entry_id` is copied onto `claim_id` before lookup) and each write label with `fixture_write: true`. Fixture packs never open Trino, and fixture writes return `{"ok": true, "fixture": true}`. A fixture catalog may keep `write_audit_event` with `fixture_write: true` so `execute()` returns that shape. The MCP tool still rejects the label. `record_audit_event` on a fixture pack returns `mode: fixture`.
 
 ### 3.2 Trino ANSI SQL Rules (`catalog/sql/*.sql`)
 
@@ -467,7 +465,6 @@ database: loan_underwriting
 
 handlers:
   - handlers/triage_handlers.py      # Returns {"spine": row} and signals JSON
-  - entry_ops_mcp.audit_writer
 
 reads:
   get_loan_spine:
@@ -479,11 +476,6 @@ reads:
   get_loan_summary:
     sql: sql/get_loan_summary.sql
     required: [entry_id]
-
-writes:
-  write_audit_event:
-    handler: write_audit_event
-    required: [run_id, event_json]
 
 ```
 
@@ -561,7 +553,7 @@ writes:
 
 ```
 
-Place `{entry_id}.json` files (e.g., `5001.json` containing `{"spine": {...}}` and signals JSON) under `fixtures/get_loan_spine/` and `fixtures/get_loan_signals/`. No Trino connection is opened, and `write_audit_event` returns `{"ok": true, "fixture": true}`.
+Place `{entry_id}.json` files (e.g., `5001.json` containing `{"spine": {...}}` and signals JSON) under `fixtures/get_loan_spine/` and `fixtures/get_loan_signals/`. No Trino connection is opened. A direct `execute()` of `write_audit_event` returns `{"ok": true, "fixture": true}`. The specialist still calls `record_audit_event`, which returns `mode: fixture` on this pack.
 
 ### 5. Wire & Build
 

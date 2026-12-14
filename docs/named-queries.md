@@ -4,6 +4,8 @@ Allow-listed Trino behind `entry-ops-mcp`. Specialists call `run_named_query` or
 
 Source of truth: `packs/claims/catalog/catalog.yaml` and the handlers in `mcp_tools/entry-ops-mcp/src/iceberg_mcp_server_claims/tools/`. The SQL below is a snapshot of the claims statements. Live `sql:` files are under `packs/claims/catalog/sql/` and `packs/fnol/catalog/sql/`. Distributions are `packs/retirement_distributions/catalog/`, not this file.
 
+`write_audit_event` and `append_agent_audit_event` are not catalog labels on the Trino packs. The INSERT shape below is what `record_audit_event` writes. `run_named_write` rejects both names.
+
 ## Session variables
 
 Initialize `database` and `claim_id` **once** at the top of the Hue / Impala editor (or impala-shell). Every statement below uses Impala `${var:database}` and `${var:claim_id}`. Change the values here only.
@@ -52,12 +54,16 @@ Distributions live in `packs/retirement_distributions/catalog/`. They are not li
 | [`get_fnol_routing_signals`](#get_fnol_routing_signals) | `fnol_id` | CTE counts for injury / third-party / unlisted operator |
 | [`list_adjuster_open_claims`](#list_adjuster_open_claims) | `party_id` | assigned ADJUSTER, not CLOSED |
 
+### Audit insert (`record_audit_event`)
+
+| Playbook name | Params | SQL |
+|---|---|---|
+| [`write_audit_event`](#write_audit_event) | `run_id`, `event_json` | INSERT `agent_run_audit`. Not a `run_named_write` label. |
+
 ### Writes (`run_named_write`)
 
 | Label | Params | SQL |
 |---|---|---|
-| [`write_audit_event`](#write_audit_event) | `run_id`, `event_json` | INSERT `agent_run_audit` |
-| [`append_agent_audit_event`](#write_audit_event) | same | alias of `write_audit_event` |
 | [`append_agent_audit_evidence`](#append_agent_audit_evidence) | `run_id`, `evidence_json` | INSERT `agent_run_evidence` |
 | [`begin_agent_audit_run`](#begin_agent_audit_run) | `run_id` | none (JSON only) |
 | [`promote_audit_run`](#promote_audit_run) | `run_id` | none (JSON only) |
@@ -444,7 +450,7 @@ SHOW TABLES
 
 ## write_audit_event
 
-Playbook name. Same SQL as `append_agent_audit_event`.
+Playbook name for an audit insert. The specialist calls `record_audit_event`. Same row shape as the old `append_agent_audit_event` label.
 
 `event_ts` uses `CURRENT_TIMESTAMP()` when omitted. JSON fields are string-quoted.
 

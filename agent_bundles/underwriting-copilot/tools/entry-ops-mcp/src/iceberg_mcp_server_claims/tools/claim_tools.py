@@ -7,7 +7,11 @@ import os
 from typing import Any, Callable
 
 from iceberg_mcp_server_claims.tools import claim_sql
-from entry_ops_mcp.checkpoint_writer import checkpoints_from_rows, latest_checkpoint_sql
+from entry_ops_mcp.checkpoint_writer import (
+    checkpoint_notes_from_rows,
+    checkpoints_from_rows,
+    latest_checkpoint_sql,
+)
 from iceberg_mcp_server_claims.tools.checkpoint_tools import subrogation_amounts_sql
 
 
@@ -159,7 +163,9 @@ def get_claim_routing_signals(
         operators = qr(claim_sql.claim_insured_operators_sql(cid, db))
         payments = qr(claim_sql.claim_payment_ids_sql(cid, db))
         recoveries = qr(claim_sql.claim_recovery_ids_sql(cid, db))
-        checkpoints = checkpoints_from_rows(qr(latest_checkpoint_sql(db, cid)))
+        checkpoint_rows = qr(latest_checkpoint_sql(db, cid))
+        checkpoints = checkpoints_from_rows(checkpoint_rows)
+        latest_notes = checkpoint_notes_from_rows(checkpoint_rows)
         amounts = subrogation_amounts_sql(db, int(cid))
         paid_rows = qr(amounts["paid_loss_amount"])
         deductible_rows = qr(amounts["deductible_amount"])
@@ -169,6 +175,9 @@ def get_claim_routing_signals(
 
     signals = _bool_fields(signal_rows[0] if signal_rows else {}, bool_keys)
     signals["checkpoints"] = checkpoints
+    signals["subro_decision_has_notes"] = bool(
+        (latest_notes.get("subro_waiver_approved") or "").strip()
+    )
     signals["paid_loss_amount"] = float((paid_rows[0].get("paid_loss_amount") if paid_rows else 0) or 0)
     signals["deductible_amount"] = float(
         (deductible_rows[0].get("deductible_amount") if deductible_rows else 0) or 0

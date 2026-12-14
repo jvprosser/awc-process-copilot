@@ -1,6 +1,6 @@
 # Probe / action test prompts
 
-One chat per playbook **probe → action** pair. Chat the **orchestrator** as a claims handler: one sentence and a claim id. Do not mention tools, catalog labels, `run_id`, or probe ids. The orchestrator calls `task` for the sub-agent that matches playbook `coworker`; the specialist prompt owns the write. Pass = `intake_and_route` returns the expected `next_step`, `agent_role`, `coworker`, `write`, `routing_summary`, and `checks`. Probe ids remain in `reason_probe_ids` for audit.
+One chat per playbook **probe → action** pair. Chat the **orchestrator** as a claims handler: one sentence and a claim id. Do not mention tools, catalog labels, `run_id`, or probe ids. The orchestrator calls `task` only after `intake_and_route` or `record_checkpoint_and_route` returns a `coworker`. The specialist prompt owns the write. A playbook `write` of `write_audit_event` is the tool `record_audit_event`. Domain writes stay on `run_named_write`. Pass = intake returns the expected `next_step`, `agent_role`, `coworker`, `write`, `routing_summary`, and `checks`. Probe ids remain in `reason_probe_ids` for audit.
 
 First-match-wins: a later probe only fires if every earlier action’s `when` failed. You cannot test `R1.4` on claim **402**; litigation (`R1.2b` discovery aging) wins first.
 
@@ -25,7 +25,7 @@ Offline: `cd packages/entry-ops-core && pytest tests/test_route_claim.py tests/t
 
 ## Claims (`playbook/playbook.yaml`)
 
-Bundle: `agent_bundles/claims-copilot`. Playbook and schema: `packs/claims/` and `packs/fnol/`. Proven e2e: **402** (Litigation), **403** (Closeout). Seed **401** is PD / subro. Seed **404** is deny (`PA-1003`). Seed **FNOL 88** is RECORD_ONLY STP. Repeatable PD demo: [pd-path-demo.md](pd-path-demo.md). Repeatable DENIED demo: [deny-path-demo.md](deny-path-demo.md). Repeatable FNOL demo: [fnol-path-demo.md](fnol-path-demo.md). Snapshot-by-snapshot PD path (case JSON → `next_step`): [architecture.md — typical PD path](architecture.md#typical-pd-path-separate-calls).
+Bundle: `agent_bundles/claims-copilot`. Playbook and schema: `packs/claims/` and `packs/fnol/`. Proven e2e: **402** (Litigation), **403** (Closeout). Live seed **401** is the PD path and already has subrogation case **8801** and recovery **8901**. The offline stub for **401** has no case and net recoverable $425, so it asks the waiver gate. Seed **404** is deny (`PA-1003`). Seed **FNOL 88** is RECORD_ONLY STP. Repeatable PD demo: [pd-path-demo.md](pd-path-demo.md). Repeatable DENIED demo: [deny-path-demo.md](deny-path-demo.md). Repeatable FNOL demo: [fnol-path-demo.md](fnol-path-demo.md). Snapshot-by-snapshot PD path (case JSON → `next_step`): [architecture.md — typical PD path](architecture.md#typical-pd-path-separate-calls).
 
 | Probe | When | `next_step` / `agent_role` / lane | How to fire | Studio id |
 |---|---|---|---|---|
@@ -58,10 +58,14 @@ Bundle: `agent_bundles/claims-copilot`. Playbook and schema: `packs/claims/` and
 | R2.5 | ASK_TRUE | `CaptureInjuryDetails` / `BiClaimsAgent` / BI | BI_LIABILITY coverage, no injury | none |
 | R3.2 | ASK_TRUE | `FollowUpOffer` / `SettlementAgent` / GENERAL | Unresolved (EXTENDED) offer | pytest `test_route_unresolved_offer` |
 | R3.4 | ASK_TRUE | `IssuePayment` / `SettlementAgent` / GENERAL | ACCEPTED offer, no payment | none |
-| R4.1 | ASK_TRUE | `OpenSubrogationCase` / `SubrogationAgent` / PD | Subro indicator, no subrogation case; gaps filled | pytest `test_route_subrogation_gap` (injected 401) |
+| R4.1a | ASK_TRUE | `RequestSubroDecision` / `SubrogationAgent` / PD | Subro indicator, no case, net under $1,000, `subro_waiver_approved` empty | pytest `test_route_subro_waiver_gate_asks_then_waives_or_opens`; stub `test_claim_401_asks_for_the_subro_gate` |
+| R4.1a_pursue_reason | ASK_TRUE | `RequestSubroPursueReason` / `SubrogationAgent` / PD | Net under $1,000, `PURSUE`, no notes, `subro_override_reason` empty | pytest `test_subro_threshold_exception_matrix` |
+| R4.1a_waive_reason | ASK_TRUE | `RequestSubroWaiveReason` / `SubrogationAgent` / PD | Net $1,000 or more, `WAIVE`, no notes, `subro_override_reason` empty | pytest `test_subro_threshold_exception_matrix` |
+| R4.1b | ASK_TRUE | `WaiveSubrogation` / `SubrogationAgent` / PD | `WAIVE` after the reason gate misses (under $1,000, or a reason already on file) | pytest `test_route_subro_waiver_gate_asks_then_waives_or_opens` |
+| R4.1 | ASK_TRUE | `OpenSubrogationCase` / `SubrogationAgent` / PD | Subro indicator, no case, and the waiver gates miss (net $1,000 or more unanswered, or `PURSUE` with notes or an override reason) | pytest `test_route_subrogation_gap` |
 | R4.3 | ASK_TRUE | `PursueSubrogationRecovery` / `SubrogationAgent` / PD | Open/negotiating/demanded subro case, no recovery | none |
 | R1.3 | ASK_TRUE | `BiClaimsReview` / `BiClaimsAgent` / BI | Injury or BI_LIABILITY; no earlier hit | none |
-| R1.4 | ASK_TRUE | `PdClaimsReview` / `PdClaimsAgent` / PD | COLLISION/COMPREHENSIVE; no earlier hit | pytest `test_route_pd_lane`; live **401** may hit this or R4.1 |
+| R1.4 | ASK_TRUE | `PdClaimsReview` / `PdClaimsAgent` / PD | COLLISION/COMPREHENSIVE; no earlier hit | pytest `test_route_pd_lane`; live **401** with case 8801 and recovery 8901 |
 | default | no match | `HumanReviewOrWait` / `HumanReviewAgent` / GENERAL | Survives all probes (no PD/BI coverage, no gaps/flags) | none |
 
 ### R0.1 ASK_FALSE — FixDataQuality
@@ -268,13 +272,23 @@ What's the status of claim 999304?
 
 Expect `IssuePayment` / `SettlementAgent` (R3.4). Needs an ACCEPTED offer and no loss payment; gaps and SIU/litigation must miss.
 
+### R4.1a ASK_TRUE — RequestSubroDecision
+
+Offline stub for claim **401** (police and fault on file, no subrogation case, net recoverable $425, no waiver checkpoint):
+
+```text
+Please process claim 401.
+```
+
+Expect `RequestSubroDecision` / `Subrogation Agent` (R4.1a). The specialist calls `get_checkpoint_precedent` for `subro_waiver_approved` and does not write. Reply `WAIVE` to reach `WaiveSubrogation` (R4.1b). Reply `PURSUE` with no reason to reach `RequestSubroPursueReason`. A live seed that still has case **8801** and recovery **8901** does not stop here.
+
 ### R4.1 ASK_TRUE — OpenSubrogationCase
 
 ```text
 Please process claim 401.
 ```
 
-If `OpenSubrogationCase`: expect `SubrogationAgent` (R4.1). If `PdClaimsAgent`, that is also a valid live 401 outcome. Injected pytest (police+fault, subro indicator, no case): `test_route_subrogation_gap`. Live **401** may already have a subro case and skip R4.1.
+On the full live seed, expect `PdClaimsReview` / `PdClaimsAgent` (R1.4), because case **8801** and recovery **8901** are already on file. `OpenSubrogationCase` / `SubrogationAgent` (R4.1) is the no-case path after the waiver gates miss: net of $1,000 or more with no answer, or `PURSUE` with notes or `subro_override_reason`. Injected pytest: `test_route_subrogation_gap`. A missing case on the under-$1,000 stub is `RequestSubroDecision`, not this step.
 
 ### R4.3 ASK_TRUE — PursueSubrogationRecovery
 

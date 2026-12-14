@@ -81,16 +81,6 @@ writes:
     optional: [database]
     summary: Queue a senior underwriter referral and audit it
     handler: write_referral_queue
-  write_audit_event:
-    required: [run_id, event_json]
-    optional: [database]
-    summary: Insert one audit event (playbook name)
-    handler: write_audit_event
-  append_agent_audit_event:
-    required: [run_id, event_json]
-    optional: [database]
-    summary: Insert one audit event
-    handler: append_agent_audit_event
   append_agent_audit_evidence:
     required: [run_id, evidence_json]
     optional: [database]

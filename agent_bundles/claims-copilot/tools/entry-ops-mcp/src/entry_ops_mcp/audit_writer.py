@@ -255,6 +255,47 @@ def abandon_agent_audit_run(
     )
 
 
+def record_audit_event(
+    pack_id: str,
+    run_id: str,
+    event_json: str | dict[str, Any],
+) -> dict[str, Any]:
+    """Append one audit event without a catalog write.
+
+    Fixture packs and stub mode return before Trino. Live mode calls
+    ``append_agent_audit_event(run_id, event_json, database)``.
+    """
+    from entry_ops_core.entry import resolve_pack
+    from entry_ops_core.named_catalog import load_catalog
+    from entry_ops_mcp.stub_store import is_stub_mode
+
+    try:
+        pack = str(pack_id or "").strip()
+        if not pack:
+            raise ValueError("pack_id is required")
+        rid = validate_run_id(run_id)
+        _parse_json_arg(event_json, "event_json")
+        catalog = load_catalog(resolve_pack(pack) / "catalog" / "catalog.yaml")
+    except (OSError, ValueError, FileNotFoundError) as exc:
+        return {"ok": False, "error": str(exc)}
+
+    if str(catalog.get("package") or "") == "fixtures":
+        return {"ok": True, "fixture": True, "mode": "fixture"}
+    if is_stub_mode():
+        return {"ok": True, "stub": True, "label": "write_audit_event"}
+    database = catalog.get("database")
+    if database in (None, ""):
+        return {"ok": False, "error": "catalog.yaml database is required"}
+    raw = append_agent_audit_event(rid, event_json, str(database))
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        return {"ok": False, "error": f"audit writer returned invalid JSON: {exc}"}
+    if not isinstance(payload, dict):
+        return {"ok": False, "error": "audit writer returned a non-object"}
+    return payload
+
+
 def _json_arg(value):
     if isinstance(value, str):
         return value

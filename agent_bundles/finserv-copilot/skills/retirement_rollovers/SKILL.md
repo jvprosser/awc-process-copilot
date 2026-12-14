@@ -1,6 +1,6 @@
 ---
 name: retirement_rollovers
-description: Use for rollover requests 8001 and 8002. Entry type rollover. Fixture catalog, no Trino.
+description: Rollovers use pack_id retirement_rollovers and entry_type rollover. Call intake_and_route first.
 ---
 
-Use for rollover requests 8001 and 8002. Entry type rollover. Fixture catalog, no Trino.
+A rollover uses `pack_id` `retirement_rollovers` and `entry_type` `rollover`. Call `intake_and_route` first. Delegate only to the returned `coworker`.

@@ -1,0 +1,25 @@
+{
+  "fnol_id": 89,
+  "database": "car_insurance_claims",
+  "spine": {
+    "fnol_id": 89,
+    "fnol_number": "FNOL-2026-00089",
+    "triage_status_code": "OPEN",
+    "intake_purpose_code": "VOICE_FNOL",
+    "estimated_loss_amount": null,
+    "claim_id": null,
+    "policy_id": 1001,
+    "policy_number": "PA-1001",
+    "policy_status_code": "ACTIVE",
+    "effective_date": "2026-01-01",
+    "expiration_date": "2026-12-31",
+    "cancellation_date": null,
+    "insurable_object_id": 201,
+    "vehicle_label": "2023 Honda CR-V",
+    "vehicle_listed_on_policy": true,
+    "peril_covered": true,
+    "deductible_amount": 1000.0,
+    "loss_cause_code": "",
+    "loss_date": ""
+  }
+}

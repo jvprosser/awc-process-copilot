@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 
+from entry_ops_mcp.audit_writer import validate_run_id
 from entry_ops_mcp.intake import intake_and_route, list_open_entries, record_checkpoint_and_route
 from entry_ops_mcp.checkpoint_writer import record_checkpoint_input
 from named_catalog_mcp.server import run_named_write
@@ -56,6 +58,7 @@ def test_intake_rejects_mismatched_pair(monkeypatch, tmp_path):
     assert result["ok"] is False
     assert "not a legal pair" in result["error"]
     assert "next_step" not in result
+    assert "run_id" not in result
     assert called == []
 
 
@@ -70,6 +73,7 @@ def test_intake_returns_validation_without_a_route(monkeypatch, tmp_path):
     result = intake_and_route("claims", "claim", "1", query=query)
     assert result["valid"] is False
     assert "next_step" not in result
+    assert "run_id" not in result
     assert "artifact_path" not in result
     assert "spine" not in result
     assert "signals" not in result
@@ -88,6 +92,9 @@ def test_intake_returns_compact_route(monkeypatch, tmp_path):
     assert "routing_mode" not in result
     assert "blocking_route" not in result
     assert "active_lanes" not in result
+    assert re.fullmatch(r"run-claims-403-[0-9a-f]{8}", result["run_id"])
+    assert validate_run_id(result["run_id"]) == result["run_id"]
+    _no_leaks(result)
 
 
 def test_run_named_write_rejects_checkpoint_label():
@@ -242,6 +249,7 @@ def test_underwriting_intake_passes_parallel_lanes(monkeypatch, tmp_path):
     ]
     assert result["next_step"] == "ORDER_RISK_ENGINEERING_SURVEY"
     assert "reason_probe_ids" in result
+    assert re.fullmatch(r"run-underwriting-9106-[0-9a-f]{8}", result["run_id"])
     _no_leaks(result)
 
 
@@ -313,3 +321,123 @@ def test_checkpoint_sql_is_not_parsed_as_route():
     payload = json.loads(raw)
     assert payload["ok"] is True
     assert "next_step" not in payload
+
+
+def test_blank_run_id_is_stored_separately_from_the_returned_route(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENTRY_SESSION_DIR", str(tmp_path))
+    monkeypatch.setenv("TRINO_STUB_MODE", "0")
+    writes: list[str] = []
+
+    def write(*args, **kwargs):
+        return record_checkpoint_input(*args, execute_dml=lambda sql: writes.append(sql) or "OK")
+
+    result = record_checkpoint_and_route(
+        "claims",
+        "claim",
+        "403",
+        "",
+        "subro_waiver_approved",
+        "WAIVE",
+        query=_closed_query,
+        write_checkpoint=write,
+    )
+    stored = re.search(r"chk-claims-403-[0-9a-f]{8}", writes[0])
+    assert stored is not None
+    assert stored.group(0) != result["run_id"]
+    assert re.fullmatch(r"run-claims-403-[0-9a-f]{8}", result["run_id"])
+    assert validate_run_id(result["run_id"]) == result["run_id"]
+    assert result["checkpoint_write"]["ok"] is True
+    _no_leaks(result)
+
+
+def test_caller_run_id_is_preserved_and_malformed_run_id_is_rejected(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENTRY_SESSION_DIR", str(tmp_path))
+    monkeypatch.setenv("TRINO_STUB_MODE", "0")
+    writes: list[str] = []
+
+    def write(*args, **kwargs):
+        return record_checkpoint_input(*args, execute_dml=lambda sql: writes.append(sql) or "OK")
+
+    def query(*args, **kwargs):
+        raise AssertionError("intake should not run")
+
+    kept = record_checkpoint_and_route(
+        "claims",
+        "claim",
+        "403",
+        "demo-401",
+        "subro_waiver_approved",
+        "WAIVE",
+        query=_closed_query,
+        write_checkpoint=write,
+    )
+    assert "'demo-401'" in writes[0]
+    assert re.fullmatch(r"run-claims-403-[0-9a-f]{8}", kept["run_id"])
+    assert kept["run_id"] != "demo-401"
+
+    rejected = record_checkpoint_and_route(
+        "claims",
+        "claim",
+        "403",
+        "../bad",
+        "subro_waiver_approved",
+        "WAIVE",
+        query=query,
+        write_checkpoint=write,
+    )
+    assert rejected["ok"] is False
+    assert "run_id" in rejected["error"]
+
+
+def test_blank_notes_are_sql_null_and_text_notes_are_verbatim(monkeypatch):
+    monkeypatch.setenv("TRINO_STUB_MODE", "0")
+    captured: list[str] = []
+
+    def grab(sql: str) -> str:
+        captured.append(sql)
+        return "OK"
+
+    blank = json.loads(
+        record_checkpoint_input(
+            "demo-401",
+            "401",
+            "subro_waiver_approved",
+            "WAIVE",
+            "claims",
+            "car_insurance_claims",
+            "",
+            execute_dml=grab,
+        )
+    )
+    spaces = json.loads(
+        record_checkpoint_input(
+            "   ",
+            "401",
+            "subro_waiver_approved",
+            "WAIVE",
+            "claims",
+            "car_insurance_claims",
+            "   ",
+            execute_dml=grab,
+        )
+    )
+    noted = json.loads(
+        record_checkpoint_input(
+            "demo-401",
+            "401",
+            "subro_waiver_approved",
+            "WAIVE",
+            "claims",
+            "car_insurance_claims",
+            "keep this note",
+            execute_dml=grab,
+        )
+    )
+    assert blank["ok"] is True
+    assert spaces["ok"] is True
+    assert noted["ok"] is True
+    assert re.fullmatch(r"chk-claims-401-[0-9a-f]{8}", spaces["run_id"])
+    assert ", NULL," in captured[0]
+    assert ", NULL," in captured[2]
+    assert "'   '" not in captured[2]
+    assert "'keep this note'" in captured[4]

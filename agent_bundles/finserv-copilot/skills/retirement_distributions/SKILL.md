@@ -1,6 +1,6 @@
 ---
 name: retirement_distributions
-description: Use for distribution requests 7001-7003 and 7011-7017. Entry type distribution.
+description: Distributions use pack_id retirement_distributions and entry_type distribution. Call intake_and_route first.
 ---
 
-Use for distribution requests 7001-7003 and 7011-7017. Entry type distribution.
+A distribution uses `pack_id` `retirement_distributions` and `entry_type` `distribution`. Call `intake_and_route` first. Delegate only to the returned `coworker`.

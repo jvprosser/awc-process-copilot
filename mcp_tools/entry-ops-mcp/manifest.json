@@ -20,7 +20,8 @@
         "TRINO_PORT": "${user_config.trino_port}",
         "TRINO_HTTP_SCHEME": "${user_config.trino_http_scheme}",
         "TRINO_CATALOG": "${user_config.trino_catalog}",
-        "ENTRY_SESSION_DIR": "${user_config.entry_session_dir}"
+        "ENTRY_SESSION_DIR": "${user_config.entry_session_dir}",
+        "TRINO_STUB_MODE": "${user_config.trino_stub_mode}"
       }
     }
   },
@@ -34,7 +35,11 @@
     },
     {
       "name": "record_checkpoint_and_route",
-      "description": "Store one checkpoint answer, then intake the same entry. Requires human approval."
+      "description": "Store one checkpoint answer, then intake the same entry."
+    },
+    {
+      "name": "record_checkpoints_and_route",
+      "description": "Store a batch of checkpoint answers, then intake the same entry once."
     },
     {
       "name": "pre_route_text",
@@ -47,6 +52,14 @@
     {
       "name": "run_named_query",
       "description": "Read-only named catalog. op is list or query."
+    },
+    {
+      "name": "get_checkpoint_precedent",
+      "description": "Read the reviewed precedent note for one checkpoint. Advisory only."
+    },
+    {
+      "name": "record_audit_event",
+      "description": "Append one agent_run_audit event. Does not require human approval."
     },
     {
       "name": "run_named_write",
@@ -63,7 +76,7 @@
       "title": "Knox SSO exchanged JWT",
       "description": "Knox SSO JWT for this user. The tool fails closed when it is missing or expired.",
       "sensitive": true,
-      "required": true
+      "required": false
     },
     "trino_jwt_audience": {
       "type": "string",
@@ -75,7 +88,7 @@
       "type": "string",
       "title": "Trino host",
       "description": "Trino coordinator host name. Port 443 and https are the connection defaults.",
-      "required": true
+      "required": false
     },
     "trino_catalog": {
       "type": "string",
@@ -104,6 +117,13 @@
       "description": "Directory for case JSON and letter or SMS artifacts.",
       "required": false,
       "default": "/tmp/entry_runtime"
+    },
+    "trino_stub_mode": {
+      "type": "string",
+      "title": "Trino stub mode",
+      "description": "Set to 1 to serve stub fixtures instead of opening Trino. Leave 0 for a live connection.",
+      "required": false,
+      "default": "0"
     }
   }
 }

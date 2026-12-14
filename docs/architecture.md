@@ -21,7 +21,7 @@ Atlas (deferred) would answer “what *is* this table/column in the ontology?”
 ```text
 User
   └─ Orchestrator          intake_and_route, record_checkpoint_and_route, pre_route_text, list_open_entries
-       └─ Specialist       run_named_query, run_named_write, save_entry_artifact
+       └─ Specialist       run_named_query, record_audit_event, run_named_write, save_entry_artifact
 ```
 
 One process, `mcp_tools/entry-ops-mcp`, serves every pack. `intake_and_route` reads the spine and routing signals, builds the case, validates it, and routes it. The model does not see the lake rows. Specialists call catalog labels. They do not build or route.
@@ -31,29 +31,28 @@ One process, `mcp_tools/entry-ops-mcp`, serves every pack. `intake_and_route` re
 1. Orchestrator calls `intake_and_route(pack_id, entry_type, entry_id)` once.
 2. That call runs the pack’s spine label, then its routing-signals label, then `build_entry_graph` → `validate_entry_graph` → `route_entry`.
 3. If validation fails, the tool returns the report and does not invent a route.
-4. Orchestrator calls `task` once with the sub-agent filename for playbook `coworker`. If `coworker` is omitted and no checkpoint is open, it replies with `routing_summary`.
-5. The specialist may run one view label, then the playbook write (`create_litigation_task`, `create_pd_task`, `deny_claim`, or `write_audit_event`; Closeout and `DenyAudit` also `promote_audit_run`). `CollectIncidentReportNumber` saves an SMS artifact when `sms_written` is true. `WaitForIncidentNumber` audits only (SMS already sent). `RequestPoliceReport` writes the police-report letter on that step from the incident report number. Letters marked `letter_on_request` are saved only when the user asks.
+4. Orchestrator calls `task` only after that intake, or after `record_checkpoint_and_route`, returns a `coworker`. The `task` name is the sub-agent filename. If `coworker` is omitted and no checkpoint is open, it replies with `routing_summary`. Loading a skill does not select a subagent.
+5. The specialist may run one view label, then the playbook write. A playbook `write: write_audit_event` is `record_audit_event`. Domain writes stay on `run_named_write` (`create_litigation_task`, `create_pd_task`, `deny_claim`, `promote_audit_run`). `CollectIncidentReportNumber` saves an SMS artifact when `sms_written` is true. `WaitForIncidentNumber` audits only (SMS already sent). `RequestPoliceReport` writes the police-report letter on that step from the incident report number. Letters marked `letter_on_request` are saved only when the user asks. A specialist missing `entry_id` or `next_step` does not call a tool.
 
 Unstructured notes with no entry id go to `pre_route_text` (TF-IDF cosine). An entry id still wins. Cosine does not override playbook probes. An open checkpoint is answered with `record_checkpoint_and_route`, not a new intake.
 
 ## Pattern: allow-listed lake access (not free SQL)
 
-`entry-ops-mcp` registers seven tools: `intake_and_route`, `record_checkpoint_and_route`, `pre_route_text`, `list_open_entries`, `run_named_query`, `run_named_write`, and `save_entry_artifact`. `execute_query` is not registered. `run_named_write` rejects `record_checkpoint_input`.
+`entry-ops-mcp` registers `intake_and_route`, `record_checkpoint_and_route`, `pre_route_text`, `list_open_entries`, `run_named_query`, `get_checkpoint_precedent`, `record_audit_event`, `run_named_write`, and `save_entry_artifact`. `execute_query` is not registered. `run_named_write` rejects `record_checkpoint_input`, `write_audit_event`, and `append_agent_audit_event`. `get_checkpoint_precedent` is read-only and wired on the claims bundle only.
 
-The **catalog** is `packs/<pack_id>/catalog/catalog.yaml`. Each label has required/optional params and exactly one of a Python handler, one SQL file, or a fixture. `package` selects the handler module inside `entry-ops-mcp`. Agents pass `op` `list` or `query` to `run_named_query`, or a write label to `run_named_write`. Invented SQL or unknown labels fail closed.
+The **catalog** is `packs/<pack_id>/catalog/catalog.yaml`. Each label has required/optional params and exactly one of a Python handler, one SQL file, or a fixture. Optional `handlers:` names the module. `package` is not an allow-list. `package: fixtures` is the only case that skips Trino. Agents pass `op` `list` or `query` to `run_named_query`, or a write label to `run_named_write`. Invented SQL or unknown labels fail closed.
 
-Claims labels (live lake): `get_claim_spine`, `get_claim_routing_signals`, `get_fnol_spine`, `get_fnol_routing_signals`, `list_adjuster_open_claims`, specialist views (`get_litigation_view`, `get_bi_view`, `get_subrogation_view`, `get_pd_view`, `get_deny_view`), `get_schema`, audit writes (`write_audit_event`, `promote_audit_run`, …), `create_litigation_task`, `create_pd_task`, `deny_claim`, and FNOL writes (`deny_fnol`, `close_fnol_incident_only`, `convert_fnol_to_claim`, `review_fnol`).
+Claims labels (live lake): `get_claim_spine`, `get_claim_routing_signals`, `get_fnol_spine`, `get_fnol_routing_signals`, `list_adjuster_open_claims`, specialist views (`get_litigation_view`, `get_bi_view`, `get_subrogation_view`, `get_pd_view`, `get_deny_view`), `get_schema`, `promote_audit_run`, `create_litigation_task`, `create_pd_task`, `deny_claim`, and FNOL writes (`deny_fnol`, `close_fnol_incident_only`, `convert_fnol_to_claim`, `review_fnol`). Audit inserts are `record_audit_event`, not a catalog label, except the rollover fixture label kept for direct `execute()` tests.
 
 Audit lands in Iceberg (`agent_run_audit` / `agent_run_evidence`), partitioned by `run_id`. Writes are table-append through Trino; `promote_audit_run` is a no-op success (`mode=table_append`).
 
 Think of the catalog as a **published data product API** over the same tables you would otherwise expose as views. The consumer is an agent, and the contract is the Git-reviewed `catalog.yaml`.
 
-| `package` | What a label runs |
+| Catalog shape | What a label runs |
 |---|---|
-| `claims`, `fnol` | `handler:` calls `iceberg_mcp_server_claims.tools`, or `sql:` runs one file under `catalog/sql` |
-| `finserv` | `handler:` calls `iceberg_mcp_server_finserv.tools` |
-| `underwriting` | `handler:` calls `iceberg_mcp_server_underwriting.tools` |
-| `fixtures` | `fixture:` / `fixture_write:` reads or stubs JSON under the pack `fixtures/`. No Trino |
+| `handler:` | The function from the module named by `handlers:` |
+| `sql:` | One file under `catalog/sql` |
+| `package: fixtures` | `fixture:` / `fixture_write:` reads or stubs JSON under the pack `fixtures/`. No Trino |
 
 Each label has exactly one of `handler`, `sql`, or `fixture` / `fixture_write`. Unknown labels, unknown params, and a label in the wrong `reads` / `writes` section fail closed. A `sql:` file is one statement. `${name}` is replaced only from bound params (`database` must match `^[A-Za-z_][A-Za-z0-9_]*$`). A semicolon or an unbound placeholder is rejected. Reads must start with `SELECT`, `WITH`, `SHOW`, or `DESCRIBE`. Writes must start with `INSERT`, `UPDATE`, or `DELETE`. `claim_id`, `case_id`, `fnol_id`, `party_id`, and `submission_id` alias onto each other so one server serves claims, notices, submissions, and distributions. An FNOL id may be `88` or `FNOL-2026-00088`.
 
@@ -87,7 +86,7 @@ FNOL → payout is **not** one crew run. The claims platform (or BPA) writes Ice
 
 Live runbook (Trino reset + orchestrator chats on **401**): [pd-path-demo.md](pd-path-demo.md). Convert-then-PD on **80088**: [fnol-path-demo.md](fnol-path-demo.md#3-convert-then-pd-claim-80088). DENIED runbook (impairment flip on **404** + two chats, restore after): [deny-path-demo.md](deny-path-demo.md).
 
-Each row is a later snapshot. Earlier gaps are already filled so a higher probe does not preempt. Case JSON is what `route_claim` sees after `build_claim_graph` (spine + signals). CLOSED, DENIED, insured citation, and coded exclusions (R1.1 / R1.1d / R5.2 / R6.*) win before litigation, SIU, PD gaps, and money. If `subrogation_indicator` is true and `has_subrogation_case` is false, **R4.1** `OpenSubrogationCase` wins before offer, payment, or PD review.
+Each row is a later snapshot. Earlier gaps are already filled so a higher probe does not preempt. Case JSON is what `route_claim` sees after `build_claim_graph` (spine + signals). CLOSED, DENIED, insured citation, and coded exclusions (R1.1 / R1.1d / R5.2 / R6.*) win before litigation, SIU, PD gaps, and money. If `subrogation_indicator` is true and `has_subrogation_case` is false, subrogation wins before offer, payment, or PD review. Net under $1,000 with no waiver on file is **R4.1a** `RequestSubroDecision`. A `WAIVE` under $1,000 is **R4.1b**. A `PURSUE` under $1,000 with no notes is **R4.1a_pursue_reason**. Net of $1,000 or more with no answer opens the case (**R4.1**). A `WAIVE` at or above $1,000 with no reason is **R4.1a_waive_reason**. Notes on the waiver, or a free-text `subro_override_reason`, skip the reason gate. The offline stub for **401** (no case, net $425) is that gate. The live seed already has case **8801** and recovery **8901**, so a full seed still reaches PD review.
 
 | When the data looks like | Case JSON input (discriminating fields) | First hit | `next_step` |
 |---|---|---|---|
@@ -115,11 +114,11 @@ Denial: CLOSED stays **approved** (Closeout). DENIED is the other terminal statu
 
 Pack files live in Git under `packs/<id>/` and are copied into each copilot bundle by `scripts/build_awc_bundles.py`. Session artifacts (`entry_{pack}_{id}_case.json`, letters, SMS) go to `ENTRY_SESSION_DIR`. They are not written back to Iceberg.
 
-`entry-ops-mcp` is one `uv` MCPB. Trino credentials (`knox_jwt`, `trino_host`, `trino_catalog`) are user config on that server. The orchestrator does not receive `run_named_query` or `run_named_write`.
+`entry-ops-mcp` is one `uv` MCPB. Trino credentials (`knox_jwt`, `trino_host`, `trino_catalog`) are user config on that server. The orchestrator does not receive `run_named_query`, `record_audit_event`, `run_named_write`, or `get_checkpoint_precedent`. On the claims bundle, `record_checkpoint_and_route` is `allow`. Underwriting and finserv keep that tool on `ask`. `run_named_write` stays `ask` on every bundle.
 
 ## Pattern: domain packs (same control plane)
 
-A **pack** swaps schema JSON, playbook, cosine exemplars, `catalog/catalog.yaml`, and (for rollovers) fixture JSON. `intake_and_route` takes `pack_id` and `entry_type`. One server serves every pack. `package` in the catalog selects the handler module.
+A **pack** swaps schema JSON, playbook, cosine exemplars, `catalog/catalog.yaml`, and (for rollovers) fixture JSON. Claims also ship `precedents/`. `intake_and_route` takes `pack_id` and `entry_type`. One server serves every pack. Handler modules load from `handlers:` on the catalog.
 
 | Pack | Bundle | Lake |
 |---|---|---|
@@ -132,8 +131,8 @@ A **pack** swaps schema JSON, playbook, cosine exemplars, `catalog/catalog.yaml`
 
 | Agent | Tools | Job |
 |---|---|---|
-| Orchestrator | `intake_and_route`, `record_checkpoint_and_route`, `pre_route_text`, `list_open_entries` | One intake, then at most one sub-agent |
-| Specialist | `run_named_query`, `run_named_write`, `save_entry_artifact` | One view (if mapped) + the playbook write |
+| Orchestrator | `intake_and_route`, `record_checkpoint_and_route`, `pre_route_text`, `list_open_entries` | Intake or a checkpoint reply first, then `task` only when `coworker` is set. Underwriting may fan out one `task` per lane |
+| Specialist | `run_named_query`, `record_audit_event`, `run_named_write`, `save_entry_artifact` | One view (if mapped) + the playbook write. Subrogation also calls `get_checkpoint_precedent` on the waiver gate |
 
 `coworker` is the playbook label. The `task` tool uses the sub-agent filename in `agent_bundles/<bundle>/agents/`. Prompts for the three bundles are those files and each bundle's `AGENTS.md`.
 
@@ -178,8 +177,8 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 | Playbook | YAML that orders probes and names the action. Not an ops runbook. |
 | `next_step` | Action id the specialist should perform. |
 | `agent_role` | Playbook specialist id (audit JSON). |
-| `coworker` | Playbook label for the specialist. The `task` call uses the sub-agent filename, not this string. Omit if unmapped. |
-| `write` | Catalog write label; the specialist Goal owns the call. |
+| `coworker` | Playbook label for the specialist. The sub-agent `description` must start with that exact string. The `task` call uses the filename. Omit if unmapped. |
+| `write` | Playbook route hint. `write_audit_event` means call `record_audit_event`. Other labels are `run_named_write`. |
 | `lane` | Routing bucket (litigation, BI, closeout, …). |
 | `routing_reason` | One-sentence why this `next_step` (playbook copy, not LLM). |
 | `routing_summary` | Ready-to-paste block: next step, lane, why, checks. The orchestrator replies with this when no sub-agent is called. |
@@ -196,14 +195,17 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 | Named-query catalog | Allow-list in `packs/<id>/catalog/catalog.yaml`: label → params → handler, one SQL file, or a fixture. |
 | Label | Catalog key (`get_claim_spine`). Not a registered MCP tool. |
 | `run_named_query` | Read-only catalog call. `op` is `list` or `query`. |
-| `run_named_write` | Destructive catalog call. Rejects `record_checkpoint_input`. |
-| `package` | Catalog yaml key: `claims`, `fnol`, `finserv`, `underwriting`, or `fixtures`. Selects which handlers or fixture tree a label may call. |
-| `handler` | Catalog label implemented by a Python function in the module selected by `package`. |
+| `run_named_write` | Destructive catalog call. Rejects `record_checkpoint_input`, `write_audit_event`, and `append_agent_audit_event`. |
+| `record_audit_event` | MCP tool. Inserts one `agent_run_audit` row. `allow`. Stub mode returns `{ok, stub: true}`. A fixture pack returns `{ok, fixture: true, mode: fixture}`. |
+| `get_checkpoint_precedent` | Read-only MCP tool on the claims bundle. Returns `packs/claims/precedents/<checkpoint_key>.md`. Advisory. Does not change CEL. |
+| `package` | Catalog yaml key. Not a handler allow-list. `fixtures` is the only value that skips Trino. |
+| `handlers` | Optional catalog key. One module path, a list of module paths, or a `.py` file inside the pack. |
+| `handler` | Catalog label implemented by a function from a module in `handlers:`. |
 | `sql` | Catalog label implemented by one file under `catalog/sql`. `${name}` substitution. One statement. |
-| `event_json` | JSON body on `write_audit_event`. Known keys become typed columns; the full object is stored in `payload_json`. |
+| `event_json` | JSON body on `record_audit_event`. Known keys become typed columns; the full object is stored in `payload_json`. |
 | Table-append / `mode=table_append` | Trino writes audit rows to main tables. No Iceberg branch. |
 | Hive WAP branches | Write-audit-publish on Iceberg branches. Later Hive fork; not this path. |
-| `write_audit_event` | Catalog write: `INSERT` one `agent_run_audit` row. |
+| `write_audit_event` | Playbook write hint for an audit insert. The tool is `record_audit_event`. Rollovers still list the label as `fixture_write` so a direct `execute()` can return fixture mode. |
 | `create_litigation_task` | Catalog write: `INSERT` one `litigation_task` row from `run_id` + `event_json`. |
 | `create_pd_task` | Catalog write: `INSERT` one `pd_task` row (`COLLECT_INCIDENT_NUMBER` / `REQUEST_POLICE_REPORT` / `DETERMINE_FAULT` / `PD_REVIEW`) and one `agent_run_audit` receipt. `COLLECT_INCIDENT_NUMBER` inserts `claim_outbound_message` unless that purpose row already exists (`sms_already_sent`). |
 | `get_deny_view` | Catalog read: operator / policy / police business columns for deny and citation review (no PK/FK). |
@@ -225,11 +227,11 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 
 | Term | Meaning |
 |---|---|
-| Pack | Directory under `packs/` that swaps schema JSON, playbook, exemplars, catalog, and (for rollovers) fixtures. |
+| Pack | Directory under `packs/` that swaps schema JSON, playbook, exemplars, catalog, and (for rollovers) fixtures. Claims also ship `precedents/`. |
 | `pack_id` | Argument to `intake_and_route`. One of `claims`, `fnol`, `underwriting`, `retirement_distributions`, `retirement_rollovers`. |
 | Fixture | Canned JSON for a named query. Lake-shaped payload, not a routing rule. |
 | Pointer pack | `pack.yaml` that points at existing claims trees without moving them. |
-| 401 | PD / subro live seed (collision). Do not use for deny. |
+| 401 | PD live seed (collision), with subrogation case 8801 and recovery 8901. Do not use for deny. The offline stub has no case and net $425, so it asks the waiver gate. |
 | 402 | Proven live auto-claims seed (Litigation e2e). Not a version number. |
 | 403 | CLOSED live seed (Closeout). |
 | 404 | Deny-path live seed (`PA-1003`). Impairment flip does not touch 401. |
@@ -246,12 +248,13 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 
 | Path | Role |
 |---|---|
-| `packs/claims/`, `packs/fnol/` | Claims and FNOL schema, playbook, and catalog |
+| `packs/claims/`, `packs/fnol/` | Claims and FNOL schema, playbook, catalog, and claims precedents |
 | `packs/underwriting/`, `packs/retirement_distributions/`, `packs/retirement_rollovers/` | The other packs on the same server |
 | `packages/entry-ops-core/` | Build, validate, route, catalog executor, pack loader |
 | `mcp_tools/entry-ops-mcp/` | The MCP server. Handler modules live under `src/iceberg_mcp_server_*/tools/` |
 | `agent_bundles/{claims,underwriting,finserv}-copilot/` | Bundle prompts, `mcp.json`, and `config.json`. `tools/` is generated |
 | `scripts/build_awc_bundles.py` | Vendors `entry-ops-mcp` and the bundle's packs, then packs the tar.gz |
+| `scripts/compile_precedents.py` | Rebuilds `packs/claims/precedents/` from scrubbed JSONL |
 | `ddl/trino_iceberg/` | Trino Iceberg DDL and seeds, including the **404** deny file |
 | `docs/pd-path-demo.md` | Repeatable PD demo on claim 401 |
 | `docs/deny-path-demo.md` | Repeatable DENIED demo on claim 404 |

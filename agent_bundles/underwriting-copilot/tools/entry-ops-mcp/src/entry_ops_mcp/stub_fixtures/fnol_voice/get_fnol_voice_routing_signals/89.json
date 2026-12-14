@@ -1,0 +1,11 @@
+{
+  "fnol_id": 89,
+  "signals": {
+    "has_injury": false,
+    "has_third_party_vehicle": false,
+    "has_unlisted_insured_operator": false,
+    "fnol_intake_complete": false,
+    "loss_cause_code": "",
+    "checkpoints": {}
+  }
+}

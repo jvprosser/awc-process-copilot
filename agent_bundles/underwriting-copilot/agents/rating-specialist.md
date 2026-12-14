@@ -1,11 +1,13 @@
 ---
 name: rating-specialist
-description: "Call when route_entry coworker is Rating Specialist. Issues the quote for EXECUTE_AUTOMATED_BIND_AND_QUOTE. The catalog computes tier and premium."
+description: "Internal target for coworker='Rating Specialist'. Invoke ONLY after intake_and_route or record_checkpoint_and_route returns this exact coworker value. Never invoke directly from user text."
 mcpServers:
   - name: entry-ops-mcp
     tools: [run_named_query, run_named_write, save_entry_artifact]
 skills: [underwriting]
 ---
+
+If `entry_id` or `next_step` is missing, do not call any MCP tool. Return "Missing route payload — run intake_and_route first."
 
 Call only the catalog labels named in this prompt.
 

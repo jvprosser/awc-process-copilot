@@ -15,6 +15,7 @@ BUNDLES = {
     "claims-copilot": ("claims", "fnol"),
     "underwriting-copilot": ("underwriting",),
     "finserv-copilot": ("retirement_distributions", "retirement_rollovers"),
+    "fnol-voice-copilot": ("fnol_voice",),
 }
 TOOLS = ("entry-ops-mcp",)
 STALE_TOOLS = ("named-catalog-mcp", "entry-runtime-mcp")
@@ -22,8 +23,16 @@ SKIP = {"tests", "__pycache__", ".pytest_cache", ".venv"}
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 
 
+def _is_junk_name(name: str) -> bool:
+    return name.endswith(".pyc") or name.endswith(".DS_Store")
+
+
 def _ignore(directory: str, names: list[str]) -> set[str]:
-    ignored = {name for name in names if name in SKIP or name.startswith("tests-")}
+    ignored = {
+        name
+        for name in names
+        if name in SKIP or name.startswith("tests-") or _is_junk_name(name)
+    }
     return ignored
 
 
@@ -39,7 +48,9 @@ def _copy_tool(bundle: Path, tool: str) -> Path:
     shutil.copytree(
         ROOT / "packages" / "entry-ops-core",
         vendor,
-        ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", ".venv", "tests"),
+        ignore=shutil.ignore_patterns(
+            "__pycache__", ".pytest_cache", ".venv", "tests", "*.pyc", ".DS_Store"
+        ),
     )
     pyproject = dest / "pyproject.toml"
     text = pyproject.read_text(encoding="utf-8")
@@ -61,12 +72,33 @@ def _copy_packs(tool_dir: Path, pack_ids: tuple[str, ...]) -> None:
         shutil.copytree(
             ROOT / "packs" / pack_id,
             dest / pack_id,
-            ignore=shutil.ignore_patterns("__pycache__", "agents"),
+            ignore=shutil.ignore_patterns("__pycache__", "agents", "*.pyc", ".DS_Store"),
         )
 
 
 def _skip_member(path: Path) -> bool:
+    if _is_junk_name(path.name):
+        return True
     return any(part in SKIP or part.startswith("tests-") for part in path.parts)
+
+
+def _audit_archive(archive: Path) -> None:
+    size = archive.stat().st_size
+    if size > MAX_BUNDLE_BYTES:
+        raise SystemExit(f"{archive.name} is {size} bytes, over 64 MiB")
+    with tarfile.open(archive, "r:gz") as tar:
+        names = set(tar.getnames())
+        missing = [name for name in ("AGENTS.md", "config.json") if name not in names]
+        if missing:
+            raise SystemExit(f"{archive.name} is missing {', '.join(missing)} at the archive root")
+        for member in tar.getmembers():
+            parts = Path(member.name).parts
+            if any(part in SKIP for part in parts) or _is_junk_name(Path(member.name).name):
+                raise SystemExit(f"{archive.name} contains excluded member {member.name}")
+            if member.issym() or member.islnk():
+                link = member.linkname or ""
+                if link.startswith("/") or ".." in Path(link).parts:
+                    raise SystemExit(f"{archive.name} has an unsafe link {member.name} -> {link}")
 
 
 def _pack(bundle: Path) -> None:
@@ -81,6 +113,7 @@ def _pack(bundle: Path) -> None:
     size = archive.stat().st_size
     if size > MAX_BUNDLE_BYTES:
         raise SystemExit(f"{archive.name} is {size} bytes, over 64 MiB")
+    _audit_archive(archive)
     print(f"packed {archive.name}: {size} bytes")
 
 

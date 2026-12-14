@@ -90,7 +90,8 @@ def test_route_subro_waiver_gate_asks_then_waives_or_opens():
     case = build_claim_graph(401, spine=_spine_401(), signals=low)
     decision = route_claim(case, 401)
     assert decision["next_step"] == "RequestSubroDecision"
-    assert decision["coworker"] is None
+    assert decision["coworker"] == "Subrogation Agent"
+    assert decision["agent_role"] == "SubrogationAgent"
     assert decision["checkpoint_key"] == "subro_waiver_approved"
     assert decision["allowed_values"] == ["PURSUE", "WAIVE"]
     assert "under $1,000" in (decision["checkpoint_prompt"] or "")
@@ -112,9 +113,69 @@ def test_route_subro_waiver_gate_asks_then_waives_or_opens():
 
     pursue = dict(low)
     pursue["checkpoints"] = {"subro_waiver_approved": "PURSUE"}
+    pursue["subro_decision_has_notes"] = False
     pursue_case = build_claim_graph(401, spine=_spine_401(), signals=pursue)
     pursue_decision = route_claim(pursue_case, 401)
-    assert pursue_decision["next_step"] == "OpenSubrogationCase"
+    assert pursue_decision["next_step"] == "RequestSubroPursueReason"
+    assert pursue_decision["checkpoint_key"] == "subro_override_reason"
+
+
+def test_subro_decision_has_notes_defaults_false_and_coerces():
+    plain = build_claim_graph(401, spine=_spine_401(), signals=_signals_ready_for_subro())
+    assert plain["subro_decision_has_notes"] is False
+    noted = _signals_ready_for_subro()
+    noted["subro_decision_has_notes"] = 1
+    assert build_claim_graph(401, spine=_spine_401(), signals=noted)["subro_decision_has_notes"] is True
+
+
+def _subro_amounts(paid: int, deductible: int, fault: int) -> dict:
+    signals = _signals_ready_for_subro()
+    signals["paid_loss_amount"] = paid
+    signals["deductible_amount"] = deductible
+    signals["adverse_fault_percent"] = fault
+    return signals
+
+
+def test_subro_threshold_exception_matrix():
+    low = _subro_amounts(400, 100, 100)
+    low["checkpoints"] = {"subro_waiver_approved": "WAIVE"}
+    low["subro_decision_has_notes"] = False
+    waived = route_claim(build_claim_graph(401, spine=_spine_401(), signals=low), 401)
+    assert waived["next_step"] == "WaiveSubrogation"
+
+    pursue = _subro_amounts(400, 100, 100)
+    pursue["checkpoints"] = {"subro_waiver_approved": "PURSUE", "subro_override_reason": ""}
+    pursue["subro_decision_has_notes"] = False
+    asked = route_claim(build_claim_graph(401, spine=_spine_401(), signals=pursue), 401)
+    assert asked["next_step"] == "RequestSubroPursueReason"
+    pursue["checkpoints"]["subro_override_reason"] = "repeat adverse carrier"
+    opened = route_claim(build_claim_graph(401, spine=_spine_401(), signals=pursue), 401)
+    assert opened["next_step"] == "OpenSubrogationCase"
+
+    noted = _subro_amounts(400, 100, 100)
+    noted["checkpoints"] = {"subro_waiver_approved": "PURSUE"}
+    noted["subro_decision_has_notes"] = True
+    bypass = route_claim(build_claim_graph(401, spine=_spine_401(), signals=noted), 401)
+    assert bypass["next_step"] == "OpenSubrogationCase"
+
+    high = _subro_amounts(2000, 0, 100)
+    high["checkpoints"] = {"subro_waiver_approved": ""}
+    unanswered = route_claim(build_claim_graph(401, spine=_spine_401(), signals=high), 401)
+    assert unanswered["next_step"] == "OpenSubrogationCase"
+
+    waive_high = _subro_amounts(2000, 0, 100)
+    waive_high["checkpoints"] = {"subro_waiver_approved": "WAIVE", "subro_override_reason": ""}
+    waive_high["subro_decision_has_notes"] = False
+    needs_reason = route_claim(build_claim_graph(401, spine=_spine_401(), signals=waive_high), 401)
+    assert needs_reason["next_step"] == "RequestSubroWaiveReason"
+    waive_high["checkpoints"]["subro_override_reason"] = "contractual waiver"
+    waived_high = route_claim(build_claim_graph(401, spine=_spine_401(), signals=waive_high), 401)
+    assert waived_high["next_step"] == "WaiveSubrogation"
+    noted_waive = _subro_amounts(2000, 0, 100)
+    noted_waive["checkpoints"] = {"subro_waiver_approved": "WAIVE"}
+    noted_waive["subro_decision_has_notes"] = True
+    noted_decision = route_claim(build_claim_graph(401, spine=_spine_401(), signals=noted_waive), 401)
+    assert noted_decision["next_step"] == "WaiveSubrogation"
 
 
 def test_route_litigation():

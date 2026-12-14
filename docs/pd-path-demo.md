@@ -124,7 +124,7 @@ Leave the SMS row in place. Do **not** insert `claim_police_intake` yet. New use
 Please process claim 401.
 ```
 
-**Pass:** `next_step=WaitForIncidentNumber`, probe **R2.0b**, `write=write_audit_event`. The lake still has **one** `COLLECT_INCIDENT_REPORT_NUMBER` SMS. Status-only: `Has an SMS been sent for claim 401?` — intake only; same `next_step`; no specialist write.
+**Pass:** `next_step=WaitForIncidentNumber`, probe **R2.0b**, playbook `write=write_audit_event` (the specialist calls `record_audit_event`). The lake still has **one** `COLLECT_INCIDENT_REPORT_NUMBER` SMS. Status-only: `Has an SMS been sent for claim 401?` — intake only; same `next_step`; no specialist write.
 
 ```sql
 SELECT COUNT(*) AS sms_rows
@@ -245,7 +245,7 @@ Please process claim 401.
 
 **Pass:** `next_step=PdClaimsReview`, probe **R1.4**, view has report `SPD-25-11887` and fault 20/80, task `PD_REVIEW`.
 
-If you get `OpenSubrogationCase` / `PursueSubrogationRecovery` instead, the data is missing the subro case or recovery from seed — re-run those INSERTs from `ddl/trino_iceberg/car_insurance_claims_seed_data.sql` (rows 8801 / 8901) and chat again. Do not invent those rows in the crew.
+If you get `RequestSubroDecision`, `OpenSubrogationCase`, or `PursueSubrogationRecovery` instead, case **8801** or recovery **8901** is missing. A missing case with net recoverable under $1,000 asks the waiver gate (`R4.1a`) before it opens a case. Re-run those INSERTs from `ddl/trino_iceberg/car_insurance_claims_seed_data.sql` and chat again. Do not invent those rows in the crew.
 
 ---
 
@@ -278,4 +278,4 @@ Skip steps 1–7. On an already-seeded 401 (police + fault present):
 Please process claim 401.
 ```
 
-That only demos `PdClaimsReview` (or subrogation), not the intake / police / fault gaps.
+That only demos `PdClaimsReview` when case **8801** and recovery **8901** are present. A missing case asks the waiver gate or opens a case, and does not walk the intake / police / fault gaps.

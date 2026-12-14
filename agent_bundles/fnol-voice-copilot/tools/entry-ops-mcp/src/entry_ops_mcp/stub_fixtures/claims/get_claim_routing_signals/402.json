@@ -1,0 +1,19 @@
+{
+  "claim_id": 402,
+  "signals": {
+    "has_litigation_case": true,
+    "litigation_case_id": 9101,
+    "docket_number": "2025-CV-4412",
+    "defense_counsel_party_id": 9,
+    "plaintiff_counsel_party_id": 9,
+    "served_date": "2025-08-05",
+    "filed_date": "2025-08-01",
+    "closed_date": null,
+    "litigation_status_code": "IN_DISCOVERY",
+    "has_police_report": true,
+    "has_fault_determination": true
+  },
+  "injury_ids": [],
+  "offers": [],
+  "insured_operators": []
+}

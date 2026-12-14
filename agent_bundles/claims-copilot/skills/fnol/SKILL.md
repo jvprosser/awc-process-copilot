@@ -1,6 +1,6 @@
 ---
 name: fnol
-description: Use for first notice (FNOL 88 or FNOL-2026-00088). Entry type fnol. Pack fnol. After convert, claim 80088 uses the claims skill.
+description: FNOL uses pack_id fnol and entry_type fnol. Call intake_and_route first. Only the returned coworker selects a subagent.
 ---
 
-Use for first notice (FNOL 88 or FNOL-2026-00088). Entry type fnol. Pack fnol. After convert, claim 80088 uses the claims skill.
+A first notice uses `pack_id` `fnol` and `entry_type` `fnol`. Call `intake_and_route` first. Delegate only to the returned `coworker`. After convert, claim 80088 uses the claims skill.

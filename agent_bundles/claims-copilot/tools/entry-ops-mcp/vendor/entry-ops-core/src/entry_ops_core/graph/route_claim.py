@@ -7,6 +7,7 @@ does not add a ``routing_mode`` key.
 from __future__ import annotations
 
 import copy
+import re
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,8 @@ from entry_ops_core.graph.yaml_rules import eval_match, get_path
 from entry_ops_core.paths import default_playbook_path
 
 _LATER_NOTE = "Later playbook checks were not run."
+SAFE_VOICE_FIELDS = frozenset({"policy_number", "fnol_number", "vehicle_label", "loss_date"})
+_VOICE_TOKEN = re.compile(r"\{\{([^}]*)\}\}")
 _DEFAULT_TITLE = "No earlier check assigned work"
 _MODES = {"first_match", "parallel_lanes"}
 _LANE_KEYS = (
@@ -722,7 +725,56 @@ def _decision(
     if assigned and assigned.get("cel"):
         decision["matched_cel"] = assigned["cel"]
     decision["routing_summary"] = format_routing_summary(decision)
+    voxtral = render_voxtral_directive(action, case or {})
+    if voxtral is not None:
+        decision["voxtral"] = voxtral
     return decision
+
+
+def render_voxtral_directive(action: dict[str, Any], case_doc: dict[str, Any]) -> dict[str, Any] | None:
+    """Speaking-line metadata. Absent ``voxtral`` leaves the route dict unchanged."""
+    if "voxtral" not in action or action.get("voxtral") is None:
+        return None
+    raw = action["voxtral"]
+    if not isinstance(raw, dict):
+        raise ValueError("voxtral must be a mapping")
+    delay = raw.get("target_streaming_delay_ms", 240)
+    if isinstance(delay, bool) or not isinstance(delay, int):
+        raise ValueError(f"invalid target_streaming_delay_ms: {delay}")
+    if not (delay == 2400 or (80 <= delay <= 1200 and delay % 80 == 0)):
+        raise ValueError(f"invalid target_streaming_delay_ms: {delay}")
+
+    def render_text(text: Any) -> str:
+        source = "" if text is None else str(text)
+
+        def replace(match: re.Match[str]) -> str:
+            token = match.group(1).strip()
+            if token not in SAFE_VOICE_FIELDS:
+                raise ValueError(f"Unsupported voxtral placeholder: {token}")
+            return str((case_doc or {}).get(token) or "")
+
+        rendered = _VOICE_TOKEN.sub(replace, source)
+        if "{{" in rendered or "}}" in rendered:
+            leftover = rendered
+            raise ValueError(f"Unsupported voxtral placeholder: {leftover}")
+        return re.sub(r" {2,}", " ", rendered).strip()
+
+    bias: list[str] = []
+    for item in raw.get("context_bias") or []:
+        spoken = render_text(item)
+        if spoken:
+            bias.append(spoken)
+    bias = bias[:100]
+    out: dict[str, Any] = {
+        "voice_id": str(raw.get("voice_id") or "us_sarah_neutral"),
+        "target_streaming_delay_ms": delay,
+        "barge_in": bool(raw.get("barge_in", True)),
+        "context_bias": bias[:100],
+    }
+    for key in ("speaking_line", "reprompt_line", "filler_line"):
+        if key in raw:
+            out[key] = render_text(raw.get(key))
+    return out
 
 
 def format_routing_summary(decision: dict[str, Any]) -> str:

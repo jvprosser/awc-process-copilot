@@ -149,6 +149,7 @@ def build_claim_case(
         "subrogation_case_id": signals.get("subrogation_case_id"),
         "subrogation_status_code": signals.get("subrogation_status_code"),
         "checkpoints": _checkpoints(signals),
+        "subro_decision_has_notes": bool(signals.get("subro_decision_has_notes", False)),
         "paid_loss_amount": _amount(signals.get("paid_loss_amount")),
         "deductible_amount": _amount(signals.get("deductible_amount")),
         "adverse_fault_percent": _amount(signals.get("adverse_fault_percent")),
@@ -223,6 +224,12 @@ def build_fnol_case(
         "signals": signals,
         "checkpoints": _checkpoints(signals),
     }
+    if "vehicle_label" in spine:
+        case["vehicle_label"] = str(spine["vehicle_label"] or "")
+    if "fnol_intake_complete" in signals:
+        case["fnol_intake_complete"] = _as_bool(signals.get("fnol_intake_complete"))
+    elif "fnol_intake_complete" in spine:
+        case["fnol_intake_complete"] = _as_bool(spine.get("fnol_intake_complete"))
     return case
 
 

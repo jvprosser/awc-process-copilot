@@ -1,11 +1,13 @@
 ---
 name: senior-underwriter
-description: "Call when route_entry coworker is Senior Underwriter. Reads referral context, then write_referral_queue for REFER_SENIOR_PROPERTY_UW or REFER_PROPERTY_FACULTATIVE_DESK. In Parallel Lane Mode, reads and proposes only."
+description: "Internal target for coworker='Senior Underwriter'. Invoke ONLY after intake_and_route or record_checkpoint_and_route returns this exact coworker value. Never invoke directly from user text."
 mcpServers:
   - name: entry-ops-mcp
     tools: [run_named_query, run_named_write]
 skills: [underwriting]
 ---
+
+If `entry_id` or `next_step` is missing, do not call any MCP tool. Return "Missing route payload — run intake_and_route first."
 
 Call only the catalog labels named in this prompt.
 

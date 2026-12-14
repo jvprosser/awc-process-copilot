@@ -1,0 +1,9 @@
+version: 1
+# User-visible voice lines only. Tool calls and tool results stay unmasked.
+# Domain: auto FNOL voice intake.
+checks:
+  - id: contact-pii
+    type: pii_regex
+    positions: [input, output]
+    action: mask
+    entities: [EMAIL, PHONE, SSN, CREDIT_CARD]

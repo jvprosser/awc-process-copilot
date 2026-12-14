@@ -1,0 +1,24 @@
+{
+  "claim_id": 401,
+  "claim_number": "CLM-2025-000401",
+  "claim_status_code": "OPEN",
+  "litigation_indicator": false,
+  "subrogation_indicator": true,
+  "fraudulent_claim_indicator": false,
+  "total_loss_indicator": false,
+  "loss_date": "2026-01-15",
+  "loss_event_id": 301,
+  "loss_cause_code": "COLLISION",
+  "policy_id": 1001,
+  "policy_number": "PA-1001",
+  "insurable_object_id": 201,
+  "vin": "1HGBH41JXMN109186",
+  "policy_covers_vehicle": true,
+  "policy_coverage_id": 3001,
+  "coverage_type_code": "COLLISION",
+  "claim_lifecycle_id": 7001,
+  "roles": [
+    {"claim_party_role_id": 6001, "role_type_code": "INSURED", "party_id": 1},
+    {"claim_party_role_id": 6002, "role_type_code": "ADJUSTER", "party_id": 4}
+  ]
+}

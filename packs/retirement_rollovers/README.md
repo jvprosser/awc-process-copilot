@@ -23,6 +23,6 @@ Sub-agent prompts are `agent_bundles/finserv-copilot/agents/`.
 Please process claim 8001.
 ```
 
-Expect `next_step=ErisaReview`, `lane=ERISA`, `coworker=ERISA Review Agent`, `write=write_audit_event`, probe **R2.1**.
+Expect `next_step=ErisaReview`, `lane=ERISA`, `coworker=ERISA Review Agent`, `write=write_audit_event`, probe **R2.1**. The specialist calls `record_audit_event` for that write. The catalog still lists `write_audit_event` as `fixture_write` so a direct `execute()` returns fixture mode. `run_named_write` rejects the label.
 
 After a playbook change, rebuild the bundle with `scripts/build_awc_bundles.py`. Do not point a claims chat at this pack.

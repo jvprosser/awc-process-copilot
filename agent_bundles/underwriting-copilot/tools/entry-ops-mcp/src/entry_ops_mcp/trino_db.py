@@ -43,6 +43,10 @@ def quote_ident(value: str, kind: str = "identifier") -> str:
 
 
 def connect(schema: str | None = None):
+    from entry_ops_mcp.stub_store import is_stub_mode
+
+    if is_stub_mode():
+        raise RuntimeError("TRINO_STUB_MODE=1: live Trino connection blocked")
     import trino
     from trino.auth import JWTAuthentication
 

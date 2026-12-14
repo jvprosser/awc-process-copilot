@@ -2,7 +2,7 @@
 name = "entry-ops-mcp"
 version = "0.3.0"
 description = "Composite entry MCPB: intake, checkpoints, catalog, cosine, and artifacts."
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.14"
 dependencies = [
   "entry-ops-core",
   "trino>=0.328.0",
