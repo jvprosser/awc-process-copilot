@@ -1,5 +1,0 @@
-# Wording for claims messages. Handlers render these. The model copies the result.
-collect_incident_sms: Please open the claims app and enter the police incident report number so we can process the claim.
-police_report_request:
-  subject: Police report request $incident_report_number
-  body: Please send the police report for incident $incident_report_number.

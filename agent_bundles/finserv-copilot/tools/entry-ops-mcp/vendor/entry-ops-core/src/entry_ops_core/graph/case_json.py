@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import date, datetime
 from typing import Any
 
@@ -242,19 +241,6 @@ def _optional_bool(source: dict[str, Any], key: str, fallback: Any = None) -> bo
     return _as_bool(fallback)
 
 
-def _raw_spine(spine: dict[str, Any] | str | None) -> dict[str, Any] | None:
-    if isinstance(spine, dict):
-        return spine
-    if isinstance(spine, str):
-        try:
-            parsed = json.loads(spine)
-        except json.JSONDecodeError:
-            return None
-        if isinstance(parsed, dict):
-            return parsed
-    return None
-
-
 def build_pack_case(
     case_id: int | str,
     *,
@@ -262,11 +248,6 @@ def build_pack_case(
     spine: dict[str, Any] | str | None = None,
     signals: dict[str, Any] | str | None = None,
 ) -> dict[str, Any]:
-    raw_spine = _raw_spine(spine)
-    if raw_spine is not None and isinstance(raw_spine.get("case_exists"), bool):
-        explicit_case_exists = raw_spine["case_exists"]
-    else:
-        explicit_case_exists = True
     spine = normalize_spine_payload(spine or {})
     signals = normalize_signals_payload(signals or {})
     merged: dict[str, Any] = {}
@@ -280,7 +261,7 @@ def build_pack_case(
     case: dict[str, Any] = {
         "claim_id": str(case_id),
         "case_id": str(case_id),
-        "case_exists": explicit_case_exists,
+        "case_exists": True,
         "case_class": str(pack.graph.get("case_class") or "Case"),
     }
     for field in _field_names(pack.graph.get("literals")):

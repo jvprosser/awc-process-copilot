@@ -117,14 +117,10 @@ actions:
     agent: FnolVoiceAgent
     lane: FNOL
     terminal: true
-    voice:
+    voxtral:
       speaking_line: This notice is already finished. I will not open another claim.
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: false
-      boost_phrases: []
   F_INTAKE_SAFETY:
   - when: ASK_TRUE
     step: CollectCallerSafety
@@ -136,19 +132,12 @@ actions:
     - "NO_INJURY"
     - "INJURY_REPORTED"
     - "EMERGENCY_911"
-    voice:
+    voxtral:
       speaking_line: "You are calling about policy {{policy_number}}, the {{vehicle_label}}. Is anyone hurt, and are you in a safe place?"
       reprompt_line: Please say whether anyone is hurt, or whether you need emergency help.
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Calm
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: true
-      emergency_values: ["EMERGENCY_911"]
-      emergency_speaking_line: "Please hang up and dial 9-1-1 if anyone needs immediate medical attention, or stay on the line while I transfer you to an emergency specialist."
-      boost_phrases:
-      - "{{policy_number}}"
-      - "{{vehicle_label}}"
+      context_bias:
       - "no injury"
       - "injury reported"
       - "emergency"
@@ -159,16 +148,12 @@ actions:
     terminal: true
     checkpoint_key: reported_loss_date
     checkpoint_prompt: What date did the loss happen?
-    voice:
+    voxtral:
       speaking_line: What date did this happen?
       reprompt_line: Please give the date of the loss.
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: true
-      extractor_hint: Normalize spoken date to YYYY-MM-DD.
-      boost_phrases:
+      context_bias:
       - "date of loss"
   F_INTAKE_LOSS_CAUSE:
   - when: ASK_TRUE
@@ -184,15 +169,12 @@ actions:
     - "THEFT"
     - "GLASS"
     - "OTHER"
-    voice:
+    voxtral:
       speaking_line: Was this a collision, glass, theft, weather, or something else?
       reprompt_line: Please name the kind of loss.
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: true
-      boost_phrases:
+      context_bias:
       - collision
       - glass
       - theft
@@ -207,15 +189,12 @@ actions:
     allowed_values:
     - "YES"
     - "NO"
-    voice:
+    voxtral:
       speaking_line: Was another vehicle involved?
       reprompt_line: Please say yes or no. Was another vehicle involved?
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: true
-      boost_phrases:
+      context_bias:
       - "yes"
       - "no"
   F_INTAKE_ESTIMATE:
@@ -229,15 +208,12 @@ actions:
     - "UNDER_500"
     - "BAND_500_1000"
     - "OVER_1000"
-    voice:
+    voxtral:
       speaking_line: Is the damage under five hundred dollars, between five hundred and one thousand, or over one thousand?
       reprompt_line: Please choose under five hundred, five hundred to one thousand, or over one thousand.
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: true
-      boost_phrases:
+      context_bias:
       - "under five hundred"
       - "five hundred to one thousand"
       - "over one thousand"
@@ -249,16 +225,12 @@ actions:
     write: finalize_fnol_intake
     lane: FNOL
     terminal: false
-    voice:
+    voxtral:
       speaking_line: One moment while I save what you told me.
       filler_line: "Thank you. Give me just a moment while I check your policy {{policy_number}}."
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: false
-      boost_phrases:
-      - "{{policy_number}}"
+      context_bias:
       - "saving the notice"
   F1:
   - when: ASK_TRUE
@@ -268,14 +240,10 @@ actions:
     write: review_fnol
     lane: FNOL
     terminal: false
-    voice:
+    voxtral:
       speaking_line: This needs an adjuster because the policy may not have been in force. I am sending it for review.
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: false
-      boost_phrases: []
   F2:
   - when: ASK_TRUE
     step: ConvertFnolToClaim
@@ -284,14 +252,10 @@ actions:
     write: convert_fnol_to_claim
     lane: FNOL
     terminal: false
-    voice:
+    voxtral:
       speaking_line: I am opening a claim because of the injury or the other vehicle.
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: false
-      boost_phrases: []
   F3:
   - when: ASK_TRUE
     step: FnolAdjusterReview
@@ -300,14 +264,10 @@ actions:
     write: review_fnol
     lane: FNOL
     terminal: false
-    voice:
+    voxtral:
       speaking_line: This vehicle or peril needs an adjuster. I am sending the notice for review.
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: false
-      boost_phrases: []
   F4:
   - when: ASK_TRUE
     step: FnolAdjusterReview
@@ -316,14 +276,10 @@ actions:
     write: review_fnol
     lane: FNOL
     terminal: false
-    voice:
+    voxtral:
       speaking_line: The driver is not listed on the policy, so an adjuster needs to review this.
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: false
-      boost_phrases: []
   F5:
   - when: ASK_TRUE
     step: ConvertFnolToClaim
@@ -332,14 +288,10 @@ actions:
     write: convert_fnol_to_claim
     lane: FNOL
     terminal: false
-    voice:
+    voxtral:
       speaking_line: The damage is above your deductible. I am opening a claim.
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: false
-      boost_phrases: []
   F4b:
   - when: ASK_TRUE
     step: FnolAdjusterReview
@@ -348,14 +300,10 @@ actions:
     write: review_fnol
     lane: FNOL
     terminal: false
-    voice:
+    voxtral:
       speaking_line: The damage is close to your deductible. An adjuster will review it.
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: false
-      boost_phrases: []
   F6:
   - when: ASK_TRUE
     step: ConvertFnolToIncidentOnly
@@ -364,14 +312,10 @@ actions:
     write: close_fnol_incident_only
     lane: FNOL
     terminal: false
-    voice:
+    voxtral:
       speaking_line: This is below your deductible, so I am recording it as an incident only.
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: false
-      boost_phrases: []
   F7:
   - when: ASK_TRUE
     step: FnolAdjusterReview
@@ -380,14 +324,10 @@ actions:
     write: review_fnol
     lane: FNOL
     terminal: false
-    voice:
+    voxtral:
       speaking_line: I am sending this notice to an adjuster to finish the review.
-      language_code: en-US
-      voice_name: Magpie-Multilingual.EN-US.Aria.Neutral
-      sample_rate_hz: 22050
-      boost_score: 20.0
+      target_streaming_delay_ms: 240
       barge_in: false
-      boost_phrases: []
 default_action:
   title: No earlier check assigned work
   step: FnolAdjusterReview
