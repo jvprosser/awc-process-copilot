@@ -1,1 +1,1 @@
-"""Voice FNOL media gateway. Talks to MCP and Mistral. Does not import entry-ops-core."""
+"""Voice FNOL media gateway. Speech uses Cloudera AI Inference. Does not import entry-ops-core."""

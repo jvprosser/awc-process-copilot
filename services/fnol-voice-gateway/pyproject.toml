@@ -1,7 +1,7 @@
 [project]
 name = "fnol-voice-gateway"
 version = "0.1.0"
-description = "Async Mistral Voxtral gateway for voice FNOL. No entry-ops-core import."
+description = "Voice FNOL gateway. Parakeet 1.1B and Magpie TTS run on Cloudera AI Inference."
 requires-python = ">=3.9,<3.14"
 dependencies = []
 

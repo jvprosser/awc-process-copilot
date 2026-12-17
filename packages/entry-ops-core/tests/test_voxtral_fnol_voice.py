@@ -8,7 +8,13 @@ import pytest
 
 from entry_ops_core.checkpoints import get_allowed_checkpoints
 from entry_ops_core.graph.case_json import build_fnol_case
-from entry_ops_core.graph.route_claim import render_voxtral_directive, route_claim
+from entry_ops_core.graph.route_claim import (
+    MAGPIE_PCM_SAMPLE_RATES,
+    collect_open_playbook_checkpoints,
+    render_voice_directive,
+    render_voxtral_directive,
+    route_claim,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 PLAYBOOK = ROOT / "packs" / "fnol_voice" / "playbook" / "playbook.yaml"
@@ -52,6 +58,7 @@ def test_actions_without_voxtral_omit_the_key():
         playbook_path=ROOT / "packs" / "fnol" / "playbook" / "playbook.yaml",
     )
     assert "voxtral" not in decision
+    assert "voice" not in decision
 
 
 def test_yes_no_stay_strings():
@@ -147,3 +154,96 @@ def test_post_finalize_routes_never_deny():
     assert uncovered["next_step"] == "FnolAdjusterReview"
     for decision in (review, uncovered, opened):
         assert not str(decision["next_step"]).startswith("DenyFnol")
+
+
+def test_render_voice_directive_rates_brackets_and_placeholders():
+    action = {"voice": {"speaking_line": "Policy {{policy_number}}"}}
+    rendered = render_voice_directive(action, {"policy_number": "PA-1"})
+    assert rendered["language_code"] == "en-US"
+    assert rendered["voice_name"] == "Magpie-Multilingual.EN-US.Aria.Neutral"
+    assert rendered["sample_rate_hz"] == 22050
+    assert rendered["speaking_line"] == "Policy PA-1"
+    assert render_voice_directive({"step": "Quiet"}, {}) is None
+    for rate in MAGPIE_PCM_SAMPLE_RATES:
+        assert render_voice_directive({"voice": {"sample_rate_hz": rate, "speaking_line": "ok"}}, {})[
+            "sample_rate_hz"
+        ] == rate
+    with pytest.raises(ValueError, match="sample_rate_hz"):
+        render_voice_directive({"voice": {"sample_rate_hz": 24000, "speaking_line": "ok"}}, {})
+    with pytest.raises(ValueError, match="sample_rate_hz"):
+        render_voice_directive({"voice": {"sample_rate_hz": True, "speaking_line": "ok"}}, {})
+    with pytest.raises(ValueError, match="bracket"):
+        render_voice_directive({"voice": {"speaking_line": "Slow [pace=slow] please"}}, {})
+    with pytest.raises(ValueError, match="1800"):
+        render_voice_directive({"voice": {"speaking_line": "a" * 1801}}, {})
+    with pytest.raises(ValueError, match="placeholder"):
+        render_voice_directive({"voice": {"speaking_line": "Secret {{ssn}}"}}, {})
+
+
+def test_collectible_checkpoints_follow_the_open_case_and_the_active_key(tmp_path):
+    turn0 = _post_finalize(
+        signals={
+            "fnol_intake_complete": False,
+            "loss_cause_code": "",
+            "checkpoints": {},
+        }
+    )
+    assert "voxtral" not in turn0
+    slots = turn0["voice"]["collectible_checkpoints"]
+    assert len(slots) == 5
+    assert turn0["voice"]["voice_name"] == "Magpie-Multilingual.EN-US.Aria.Calm"
+    dated = next(item for item in slots if item["checkpoint_key"] == "reported_loss_date")
+    assert dated["checkpoint_prompt"] == "What date did the loss happen?"
+    assert dated["extractor_hint"] == "Normalize spoken date to YYYY-MM-DD."
+    filled = _post_finalize(
+        signals={
+            "fnol_intake_complete": False,
+            "loss_cause_code": "",
+            "checkpoints": {
+                "caller_safe_and_injuries": "NO_INJURY",
+                "reported_loss_date": "2026-12-14",
+                "reported_loss_cause": "COLLISION",
+            },
+        }
+    )
+    assert filled["next_step"] == "CollectThirdParty"
+    assert len(filled["voice"]["collectible_checkpoints"]) == 2
+
+    playbook = {
+        "version": 1,
+        "priorities": ["A", "B"],
+        "probes": {
+            "A": {"form": "ASK", "cel": "flag == true"},
+            "B": {"form": "ASK", "cel": "flag == false"},
+        },
+        "actions": {
+            "A": [
+                {
+                    "when": "ASK_TRUE",
+                    "step": "AskA",
+                    "checkpoint_key": "alpha",
+                    "checkpoint_prompt": "a",
+                    "voice": {"speaking_line": "ask a"},
+                }
+            ],
+            "B": [
+                {
+                    "when": "ASK_TRUE",
+                    "step": "AskB",
+                    "checkpoint_key": "beta",
+                    "checkpoint_prompt": "b",
+                    "opportunistic_extract": False,
+                    "voice": {"speaking_line": "ask b"},
+                }
+            ],
+        },
+    }
+    path = tmp_path / "playbook.yaml"
+    path.write_text(__import__("yaml").safe_dump(playbook), encoding="utf-8")
+    active = route_claim({"flag": True}, "1", playbook_path=path)
+    assert [item["checkpoint_key"] for item in active["voice"]["collectible_checkpoints"]] == ["alpha"]
+    held = route_claim({"flag": False, "checkpoints": {"alpha": "done"}}, "1", playbook_path=path)
+    assert [item["checkpoint_key"] for item in held["voice"]["collectible_checkpoints"]] == ["beta"]
+    assert collect_open_playbook_checkpoints(playbook, {"checkpoints": {}}, active_checkpoint_key="alpha")[0][
+        "checkpoint_key"
+    ] == "alpha"

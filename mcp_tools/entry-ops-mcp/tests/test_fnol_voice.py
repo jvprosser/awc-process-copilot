@@ -45,6 +45,7 @@ def test_existing_compact_routes_omit_voxtral_and_voice_notice_has_it():
     claims = intake_and_route("claims", "claim", "401")
     assert claims["validation"]["valid"] is True
     assert "voxtral" not in claims
+    assert "voice" not in claims
 
     fnol = intake_and_route(
         "fnol",
@@ -64,6 +65,7 @@ def test_existing_compact_routes_omit_voxtral_and_voice_notice_has_it():
     )
     assert fnol["next_step"] == "FnolAlreadyTriaged"
     assert "voxtral" not in fnol
+    assert "voice" not in fnol
 
     underwriting = intake_and_route(
         "underwriting",
@@ -76,6 +78,7 @@ def test_existing_compact_routes_omit_voxtral_and_voice_notice_has_it():
     )
     assert underwriting["validation"]["valid"] is True
     assert "voxtral" not in underwriting
+    assert "voice" not in underwriting
 
     distributions = intake_and_route(
         "retirement_distributions",
@@ -88,6 +91,7 @@ def test_existing_compact_routes_omit_voxtral_and_voice_notice_has_it():
     )
     assert distributions["validation"]["valid"] is True
     assert "voxtral" not in distributions
+    assert "voice" not in distributions
 
     rollovers = intake_and_route(
         "retirement_rollovers",
@@ -100,11 +104,23 @@ def test_existing_compact_routes_omit_voxtral_and_voice_notice_has_it():
     )
     assert rollovers["validation"]["valid"] is True
     assert "voxtral" not in rollovers
+    assert "voice" not in rollovers
 
     voice = intake_and_route("fnol_voice", "fnol", "89")
     assert voice["next_step"] == "CollectCallerSafety"
-    assert voice["voxtral"]["speaking_line"].startswith("You are calling about policy PA-1001")
-    assert "2023 Honda CR-V" in voice["voxtral"]["speaking_line"]
+    assert "voxtral" not in voice
+    heard = voice["voice"]
+    assert heard["voice_name"] == "Magpie-Multilingual.EN-US.Aria.Calm"
+    assert heard["sample_rate_hz"] == 22050
+    assert heard["emergency_values"] == ["EMERGENCY_911"]
+    assert heard["speaking_line"].startswith("You are calling about policy PA-1001")
+    assert "2023 Honda CR-V" in heard["speaking_line"]
+    assert voice["checkpoint_prompt"] == "Is anyone hurt, and is the caller safe?"
+    slots = heard["collectible_checkpoints"]
+    assert len(slots) == 5
+    dated = next(item for item in slots if item["checkpoint_key"] == "reported_loss_date")
+    assert dated["checkpoint_prompt"] == "What date did the loss happen?"
+    assert dated["extractor_hint"] == "Normalize spoken date to YYYY-MM-DD."
 
 
 def _slots(third: str, band: str) -> list[dict[str, str]]:
@@ -189,6 +205,7 @@ def test_batch_stops_when_a_write_returns_not_ok(monkeypatch):
 def test_stub_notice_89_walks_intake_then_triage():
     first = intake_and_route("fnol_voice", "fnol", "89")
     assert first["next_step"] == "CollectCallerSafety"
+    assert len(first["voice"]["collectible_checkpoints"]) == 5
     second = record_checkpoints_and_route(
         "fnol_voice",
         "fnol",
@@ -201,6 +218,7 @@ def test_stub_notice_89_walks_intake_then_triage():
         run_id="voice-89",
     )
     assert second["next_step"] == "CollectThirdParty"
+    assert len(second["voice"]["collectible_checkpoints"]) == 2
     third = record_checkpoints_and_route(
         "fnol_voice",
         "fnol",

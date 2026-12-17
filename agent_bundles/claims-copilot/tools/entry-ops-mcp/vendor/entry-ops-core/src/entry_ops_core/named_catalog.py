@@ -304,7 +304,8 @@ def _run_sql(
         return _error("write SQL must start with INSERT, UPDATE, or DELETE", label=name)
     try:
         if kind == "read":
-            rows = _invoke_sql(query_rows or _default_query_rows(), statement, sql_params)
+            runner = query_rows or _default_query_rows()
+            rows = _invoke_sql(runner, statement, sql_params)
         else:
             message = _invoke_sql(execute_dml or _default_execute_dml(), statement, sql_params)
             if isinstance(message, str) and message.startswith("Error:"):
@@ -318,11 +319,24 @@ def _run_sql(
             }
     except Exception as exc:
         return _error(str(exc), label=name)
-    return _shape_rows(str(spec.get("shape") or "rows"), name, bound, rows)
+    return _shape_rows(
+        str(spec.get("shape") or "rows"),
+        name,
+        bound,
+        rows,
+        spec=spec,
+        query_rows=runner,
+    )
 
 
 def _shape_rows(
-    shape: str, name: str, bound: dict[str, Any], rows: list[dict[str, Any]]
+    shape: str,
+    name: str,
+    bound: dict[str, Any],
+    rows: list[dict[str, Any]],
+    *,
+    spec: dict[str, Any] | None = None,
+    query_rows: QueryFn | None = None,
 ) -> dict[str, Any]:
     database = bound["database"]
     if shape == "tables":
@@ -384,7 +398,68 @@ def _shape_rows(
             "database": database,
             "claims": claims,
         }
+    if shape == "generic_spine":
+        if not isinstance(rows, list):
+            rows = []
+        entry_id = str(bound.get("entry_id") or bound.get("claim_id") or "")
+        row = dict(rows[0]) if rows else {}
+        return {
+            "entry_id": entry_id,
+            "database": database,
+            "case_exists": bool(rows),
+            "spine": row,
+        }
+    if shape == "generic_signals":
+        if not isinstance(rows, list):
+            rows = []
+        payload = dict(rows[0]) if rows else {}
+        if bool((spec or {}).get("checkpoints")):
+            if query_rows is not None:
+                payload["checkpoints"] = _checkpoint_map(
+                    str(bound.get("database") or ""),
+                    str(bound.get("entry_id") or bound.get("claim_id") or ""),
+                    query_rows,
+                )
+            else:
+                payload.setdefault("checkpoints", {})
+        return payload
     return _error(f"unknown shape: {shape}", label=name)
+
+
+def _checkpoint_map(database: str, entry_id: str, query_rows: QueryFn) -> dict[str, str]:
+    try:
+        from entry_ops_mcp.checkpoint_writer import checkpoints_from_rows, latest_checkpoint_sql
+    except ImportError:
+        sql = _fallback_checkpoint_sql(database, entry_id)
+        loaded = _invoke_sql(query_rows, sql, [])
+        if not isinstance(loaded, list):
+            return {}
+        found: dict[str, str] = {}
+        for row in loaded:
+            if not isinstance(row, dict) or not row.get("checkpoint_key"):
+                continue
+            value = row.get("response_value")
+            found[str(row["checkpoint_key"])] = "" if value is None else str(value)
+        return found
+    sql = latest_checkpoint_sql(database, entry_id)
+    loaded = _invoke_sql(query_rows, sql, [])
+    if not isinstance(loaded, list):
+        return {}
+    return checkpoints_from_rows(loaded)
+
+
+def _fallback_checkpoint_sql(database: str, entry_id: str) -> str:
+    if not _IDENT.match(database):
+        raise ValueError("invalid database")
+    quoted = str(entry_id).replace("'", "''")
+    return (
+        "SELECT checkpoint_key, response_value FROM ("
+        " SELECT checkpoint_key, response_value,"
+        " ROW_NUMBER() OVER (PARTITION BY checkpoint_key ORDER BY created_at DESC) AS rn"
+        f' FROM "{{catalog}}"."{database}".entry_checkpoint_response'
+        f" WHERE entry_id = '{quoted}'"
+        ") t WHERE rn = 1"
+    )
 
 
 def _list_payload(catalog: dict[str, Any]) -> dict[str, Any]:

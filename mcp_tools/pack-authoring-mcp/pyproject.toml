@@ -1,0 +1,25 @@
+[project]
+name = "pack-authoring-mcp"
+version = "0.1.0"
+description = "Read-only pack authoring tools for the Pack Studio Copilot."
+requires-python = ">=3.10,<3.14"
+dependencies = [
+  "entry-ops-core",
+  "pyyaml>=6.0",
+  "mcp>=1.9,<2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pack_authoring_mcp"]
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+testpaths = ["tests"]
+pythonpath = ["src", "../../packages/entry-ops-core/src"]

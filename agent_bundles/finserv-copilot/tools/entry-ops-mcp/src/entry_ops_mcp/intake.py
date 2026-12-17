@@ -128,6 +128,8 @@ def intake_and_route(
         route["active_lanes"] = _strip_leaks(decision.get("active_lanes") or [])
     if isinstance(decision.get("voxtral"), dict):
         route["voxtral"] = decision["voxtral"]
+    if isinstance(decision.get("voice"), dict):
+        route["voice"] = decision["voice"]
     route["pack_id"] = pack_id
     route["entry_type"] = entry_type
     route["entry_id"] = str(entry_id)

@@ -1,0 +1,12 @@
+{
+  "claim_id": 9102,
+  "case_id": 9102,
+  "spine": {
+    "line_of_business": "COMMERCIAL_PROPERTY",
+    "class_code": "5411",
+    "total_insured_value": 4500000,
+    "producer_id": "PRD-100",
+    "applicant_tax_id": "91-0910002",
+    "submission_status_code": "OPEN"
+  }
+}

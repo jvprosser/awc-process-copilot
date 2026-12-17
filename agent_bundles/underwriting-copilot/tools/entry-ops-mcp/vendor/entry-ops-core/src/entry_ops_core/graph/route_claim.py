@@ -20,7 +20,9 @@ from entry_ops_core.paths import default_playbook_path
 
 _LATER_NOTE = "Later playbook checks were not run."
 SAFE_VOICE_FIELDS = frozenset({"policy_number", "fnol_number", "vehicle_label", "loss_date"})
+MAGPIE_PCM_SAMPLE_RATES = frozenset({8000, 16000, 22050, 44100, 48000})
 _VOICE_TOKEN = re.compile(r"\{\{([^}]*)\}\}")
+_VOICE_BRACKET = re.compile(r"\[(?:pace|emotion)=[^\]]*\]")
 _DEFAULT_TITLE = "No earlier check assigned work"
 _MODES = {"first_match", "parallel_lanes"}
 _LANE_KEYS = (
@@ -77,6 +79,7 @@ def route_claim(
                 terminal=bool(action.get("terminal")),
                 playbook_version=_playbook_version(playbook),
                 case=case,
+                playbook=playbook,
             )
 
     default = playbook.get("default_action", {})
@@ -89,6 +92,7 @@ def route_claim(
         playbook_version=_playbook_version(playbook),
         reason_text=_default_disposition_reason(case),
         case=case,
+        playbook=playbook,
     )
 
 
@@ -138,6 +142,7 @@ def _route_with_exceptions(
             terminal=bool(action.get("terminal")),
             playbook_version=version,
             case=case,
+            playbook=playbook,
         )
 
     default = playbook.get("default_action", {})
@@ -161,6 +166,7 @@ def _route_with_exceptions(
         playbook_version=version,
         reason_text=_default_disposition_reason(case),
         case=case,
+        playbook=playbook,
     )
 
 
@@ -305,6 +311,7 @@ def _route_parallel(
                 terminal=bool(action.get("terminal")),
                 playbook_version=version,
                 case=case,
+                playbook=playbook,
             )
             matched.append((str(lane_name), probe_id, decision))
             break
@@ -330,6 +337,7 @@ def _route_parallel(
             playbook_version=version,
             reason_text=_default_disposition_reason(case),
             case=case,
+            playbook=playbook,
         )
         return _as_parallel(decision, None, [])
 
@@ -382,6 +390,7 @@ def _first_blocking(
             terminal=bool(action.get("terminal")),
             playbook_version=version,
             case=case,
+            playbook=playbook,
         )
         return _as_blocking(decision)
     return None
@@ -467,6 +476,7 @@ def _exception_decision(
         terminal=bool(review.get("terminal", True)),
         playbook_version=playbook_version,
         case=case,
+        playbook=playbook,
     )
     decision["exceptions"] = found
     disposition = {
@@ -667,6 +677,7 @@ def _decision(
     playbook_version: str | None = None,
     reason_text: str | None = None,
     case: dict[str, Any] | None = None,
+    playbook: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     step = action.get("step")
     assigned = next((p for p in probe_trace if p.get("status") == "assigned"), None)
@@ -728,6 +739,9 @@ def _decision(
     voxtral = render_voxtral_directive(action, case or {})
     if voxtral is not None:
         decision["voxtral"] = voxtral
+    voice = render_voice_directive(action, case or {}, playbook=playbook)
+    if voice is not None:
+        decision["voice"] = voice
     return decision
 
 
@@ -774,6 +788,135 @@ def render_voxtral_directive(action: dict[str, Any], case_doc: dict[str, Any]) -
     for key in ("speaking_line", "reprompt_line", "filler_line"):
         if key in raw:
             out[key] = render_text(raw.get(key))
+    return out
+
+
+def collect_open_playbook_checkpoints(
+    playbook: dict[str, Any],
+    case_doc: dict[str, Any],
+    active_checkpoint_key: str | None = None,
+) -> list[dict[str, Any]]:
+    """Open checkpoint slots in priority order. Filled keys are omitted."""
+    actions = playbook.get("actions") or {}
+    order = list(playbook.get("priorities") or list(actions.keys()))
+    checkpoints = case_doc.get("checkpoints") if isinstance(case_doc, dict) else None
+    if not isinstance(checkpoints, dict):
+        checkpoints = {}
+    active = None if active_checkpoint_key is None else str(active_checkpoint_key)
+    seen: set[str] = set()
+    found: list[dict[str, Any]] = []
+    for probe_id in order:
+        rows = actions.get(probe_id) or []
+        if isinstance(rows, dict):
+            rows = [rows]
+        if not isinstance(rows, list):
+            continue
+        for act in rows:
+            if not isinstance(act, dict):
+                continue
+            key = str(act.get("checkpoint_key") or "").strip()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            if act.get("opportunistic_extract") is False and key != active:
+                continue
+            if str(checkpoints.get(key) or "") != "":
+                continue
+            item: dict[str, Any] = {
+                "checkpoint_key": key,
+                "allowed_values": act.get("allowed_values"),
+                "checkpoint_prompt": str(act.get("checkpoint_prompt") or ""),
+            }
+            voice = act.get("voice") if isinstance(act.get("voice"), dict) else {}
+            hint = voice.get("extractor_hint")
+            if hint:
+                item["extractor_hint"] = str(hint)
+            found.append(item)
+    return found
+
+
+def render_voice_directive(
+    action: dict[str, Any],
+    case_doc: dict[str, Any],
+    playbook: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Magpie speaking metadata. Absent ``voice`` leaves the route dict unchanged."""
+    if "voice" not in action or action.get("voice") is None:
+        return None
+    raw = action["voice"]
+    if not isinstance(raw, dict):
+        raise ValueError("voice must be a mapping")
+
+    def require_text(value: Any, field: str, default: str) -> str:
+        chosen = default if field not in raw else value
+        if not isinstance(chosen, str) or not chosen.strip():
+            raise ValueError(f"invalid {field}")
+        return chosen.strip()
+
+    language_code = require_text(raw.get("language_code"), "language_code", "en-US")
+    voice_name = require_text(raw.get("voice_name"), "voice_name", "Magpie-Multilingual.EN-US.Aria.Neutral")
+    sample_rate_hz = raw.get("sample_rate_hz", 22050)
+    if isinstance(sample_rate_hz, bool) or not isinstance(sample_rate_hz, int) or sample_rate_hz not in MAGPIE_PCM_SAMPLE_RATES:
+        raise ValueError(f"invalid sample_rate_hz: {sample_rate_hz}")
+    boost_score = raw.get("boost_score", 20.0)
+    if isinstance(boost_score, bool) or not isinstance(boost_score, (int, float)):
+        raise ValueError(f"invalid boost_score: {boost_score}")
+    boost_score = float(boost_score)
+    if not 0.0 <= boost_score <= 100.0:
+        raise ValueError(f"invalid boost_score: {boost_score}")
+
+    def render_text(text: Any) -> str:
+        source = "" if text is None else str(text)
+        if _VOICE_BRACKET.search(source):
+            raise ValueError("voice bracket tag")
+
+        def replace(match: re.Match[str]) -> str:
+            token = match.group(1).strip()
+            if token not in SAFE_VOICE_FIELDS:
+                raise ValueError(f"Unsupported voice placeholder: {token}")
+            return str((case_doc or {}).get(token) or "")
+
+        rendered = _VOICE_TOKEN.sub(replace, source)
+        if "{{" in rendered or "}}" in rendered:
+            raise ValueError(f"Unsupported voice placeholder: {rendered}")
+        rendered = re.sub(r" {2,}", " ", rendered).strip()
+        if _VOICE_BRACKET.search(rendered):
+            raise ValueError("voice bracket tag")
+        if len(rendered) > 1800:
+            raise ValueError("voice line exceeds 1800 characters")
+        return rendered
+
+    phrases: list[str] = []
+    raw_phrases = raw.get("boost_phrases") or []
+    if not isinstance(raw_phrases, list):
+        raise ValueError("boost_phrases must be a list")
+    for item in raw_phrases:
+        spoken = render_text(item)
+        if spoken:
+            phrases.append(spoken)
+    out: dict[str, Any] = {
+        "language_code": language_code,
+        "voice_name": voice_name,
+        "sample_rate_hz": sample_rate_hz,
+        "barge_in": bool(raw.get("barge_in", True)),
+        "boost_score": boost_score,
+        "boost_phrases": phrases[:100],
+    }
+    for key in ("speaking_line", "reprompt_line", "filler_line", "emergency_speaking_line", "extractor_instructions", "extractor_hint"):
+        if key in raw:
+            out[key] = render_text(raw.get(key))
+    if "emergency_values" in raw:
+        values = raw.get("emergency_values")
+        if not isinstance(values, list) or any(not isinstance(item, str) or not item.strip() for item in values):
+            raise ValueError("emergency_values must be a list of strings")
+        out["emergency_values"] = [item.strip() for item in values]
+    active_key = action.get("checkpoint_key")
+    if active_key and isinstance(playbook, dict):
+        out["collectible_checkpoints"] = collect_open_playbook_checkpoints(
+            playbook,
+            case_doc,
+            active_checkpoint_key=str(active_key),
+        )
     return out
 
 

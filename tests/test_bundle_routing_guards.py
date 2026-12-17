@@ -63,7 +63,7 @@ def test_skills_require_intake_and_do_not_name_specialists():
         mapping = _coworkers((base / "AGENTS.md").read_text(encoding="utf-8"))
         names.extend(mapping[path.stem] for path in (base / "agents").glob("*.md"))
     skills = sorted((ROOT / "agent_bundles").glob("*/skills/*/SKILL.md"))
-    assert len(skills) == 6
+    assert len(skills) == 7
     assert names
     for path in skills:
         text = path.read_text(encoding="utf-8")

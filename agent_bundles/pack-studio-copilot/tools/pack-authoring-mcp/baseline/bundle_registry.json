@@ -1,0 +1,64 @@
+{
+  "bundles": {
+    "claims-copilot": {
+      "packs": [
+        "claims",
+        "fnol"
+      ],
+      "coworkers": [
+        "BI Claims Agent",
+        "Closeout Agent",
+        "Deny Agent",
+        "FNOL Agent",
+        "Human Review Agent",
+        "Litigation Agent",
+        "PD Claims Agent",
+        "Subrogation Agent"
+      ]
+    },
+    "underwriting-copilot": {
+      "packs": [
+        "underwriting"
+      ],
+      "coworkers": [
+        "Rating Specialist",
+        "Risk Engineering Specialist",
+        "Senior Underwriter",
+        "Underwriting Intake Specialist",
+        "Underwriting Review Agent"
+      ]
+    },
+    "finserv-copilot": {
+      "packs": [
+        "retirement_distributions",
+        "retirement_rollovers"
+      ],
+      "coworkers": [
+        "Client Communications Agent",
+        "Closeout Agent",
+        "Compliance Ops Agent",
+        "Distribution Ops Agent",
+        "ERISA Review Agent",
+        "Exception Queue Agent",
+        "RMD Ops Agent",
+        "Rollover Ops Agent"
+      ]
+    },
+    "fnol-voice-copilot": {
+      "packs": [
+        "fnol_voice"
+      ],
+      "coworkers": [
+        "FNOL Voice Agent"
+      ]
+    }
+  },
+  "pack_owners": {
+    "claims": "claims-copilot",
+    "fnol": "claims-copilot",
+    "underwriting": "underwriting-copilot",
+    "retirement_distributions": "finserv-copilot",
+    "retirement_rollovers": "finserv-copilot",
+    "fnol_voice": "fnol-voice-copilot"
+  }
+}

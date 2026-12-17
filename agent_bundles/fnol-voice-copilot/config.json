@@ -2,7 +2,7 @@
   "specVersion": "1.2.0",
   "egressRules": [
     {"host": "${user_config.trino_host}"},
-    {"host": "api.mistral.ai"},
+    {"host": "${user_config.caii_host}"},
     {"host": "pypi.org"},
     {"host": "files.pythonhosted.org"}
   ],
@@ -26,7 +26,8 @@
     "knox_jwt": {"type": "string", "sensitive": true},
     "trino_host": {"type": "string", "sensitive": false},
     "trino_catalog": {"type": "string", "sensitive": false},
-    "trino_stub_mode": {"type": "string", "sensitive": false}
+    "trino_stub_mode": {"type": "string", "sensitive": false},
+    "caii_host": {"type": "string", "sensitive": false}
   },
   "permissions": [
     {"action": "allow", "tool": "entry-ops-mcp__intake_and_route"},

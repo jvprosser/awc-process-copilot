@@ -6,7 +6,10 @@ copies under agent_bundles/*/tools/.
 
 from __future__ import annotations
 
+import argparse
+import json
 import shutil
+import sys
 import tarfile
 from pathlib import Path
 
@@ -117,20 +120,64 @@ def _pack(bundle: Path) -> None:
     print(f"packed {archive.name}: {size} bytes")
 
 
-def build() -> None:
-    for bundle_name, pack_ids in BUNDLES.items():
-        bundle = ROOT / "agent_bundles" / bundle_name
-        bundle.mkdir(parents=True, exist_ok=True)
-        for stale in STALE_TOOLS:
-            leftover = bundle / "tools" / stale
-            if leftover.exists():
-                shutil.rmtree(leftover)
-        for tool in TOOLS:
-            tool_dir = _copy_tool(bundle, tool)
-            _copy_packs(tool_dir, pack_ids)
-        _pack(bundle)
-        print(f"built {bundle_name}: {', '.join(pack_ids)}")
+def _build_operational(bundle_name: str, pack_ids: tuple[str, ...]) -> None:
+    bundle = ROOT / "agent_bundles" / bundle_name
+    bundle.mkdir(parents=True, exist_ok=True)
+    for stale in STALE_TOOLS:
+        leftover = bundle / "tools" / stale
+        if leftover.exists():
+            shutil.rmtree(leftover)
+    for tool in TOOLS:
+        tool_dir = _copy_tool(bundle, tool)
+        _copy_packs(tool_dir, pack_ids)
+    _pack(bundle)
+    print(f"built {bundle_name}: {', '.join(pack_ids)}")
+
+
+def _build_studio() -> None:
+    bundle = ROOT / "agent_bundles" / "pack-studio-copilot"
+    bundle.mkdir(parents=True, exist_ok=True)
+    tool_dir = _copy_tool(bundle, "pack-authoring-mcp")
+    packs_dir = tool_dir / "packs"
+    if packs_dir.exists():
+        shutil.rmtree(packs_dir)
+    baseline = tool_dir / "baseline" / "packs"
+    if baseline.exists():
+        shutil.rmtree(baseline)
+    baseline.mkdir(parents=True)
+    for pack in sorted((ROOT / "packs").iterdir()):
+        if (pack / "pack.yaml").is_file():
+            shutil.copytree(
+                pack,
+                baseline / pack.name,
+                ignore=shutil.ignore_patterns("__pycache__", "agents", "*.pyc", ".DS_Store"),
+            )
+    sys.path.insert(0, str(ROOT / "mcp_tools" / "pack-authoring-mcp" / "src"))
+    from pack_authoring_mcp.registry import registry_from_repo
+
+    registry = registry_from_repo(ROOT, BUNDLES)
+    (tool_dir / "baseline" / "bundle_registry.json").write_text(
+        json.dumps(registry, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    _pack(bundle)
+    print("built pack-studio-copilot")
+
+
+def build(only: str | None = None) -> None:
+    known = set(BUNDLES) | {"pack-studio-copilot"}
+    if only and only not in known:
+        raise SystemExit(f"unknown bundle {only}")
+    if only != "pack-studio-copilot":
+        selected = {only: BUNDLES[only]} if only else BUNDLES
+        for bundle_name, pack_ids in selected.items():
+            _build_operational(bundle_name, pack_ids)
+    if only in (None, "pack-studio-copilot"):
+        _build_studio()
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--bundle", default="")
+    args = parser.parse_args()
+    build(args.bundle or None)

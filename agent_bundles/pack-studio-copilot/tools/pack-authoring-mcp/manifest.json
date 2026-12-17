@@ -1,0 +1,48 @@
+{
+  "manifest_version": "0.4",
+  "name": "pack-authoring-mcp",
+  "version": "0.1.0",
+  "description": "Inspect, validate, simulate, and export domain pack drafts.",
+  "author": {"name": "AWC Process Copilot"},
+  "server": {
+    "type": "uv",
+    "entry_point": "src/pack_authoring_mcp/server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": ["run", "--directory", ".", "python", "-m", "pack_authoring_mcp.server"],
+      "env": {
+        "TRINO_HOST": "${user_config.trino_host}",
+        "TRINO_CATALOG": "${user_config.trino_catalog}",
+        "TRINO_JWT_AUDIENCE": "${user_config.trino_jwt_audience}",
+        "KNOX_JWT": "${user_config.knox_jwt}",
+        "TRINO_STUB_MODE": "${user_config.trino_stub_mode}",
+        "GIT_API_HOST": "${user_config.git_api_host}",
+        "GIT_REPO": "${user_config.git_repo}",
+        "GIT_TOKEN": "${user_config.git_token}"
+      }
+    }
+  },
+  "compatibility": {"platforms": ["linux"]},
+  "tools": [
+    {"name": "list_packs_and_bundles", "description": "List packs and the bundles that own them."},
+    {"name": "inspect_pack", "description": "Explain the current pack without dumping YAML unless asked."},
+    {"name": "stage_pack_files", "description": "Write draft files inside the pack workspace."},
+    {"name": "sync_ontology_in_workspace", "description": "Compile ontology JSON inside the scratch workspace."},
+    {"name": "introspect_trino_schema", "description": "Describe a Trino schema or table. Read-only."},
+    {"name": "preview_pack_read", "description": "Preview at most five redacted rows for a read label."},
+    {"name": "validate_pack_draft", "description": "Run the pack rule matrix."},
+    {"name": "simulate_pack_diff", "description": "Compare baseline and draft routes without raw rows."},
+    {"name": "export_pack_patch", "description": "Return a unified diff and regression cases."},
+    {"name": "create_pack_pull_request", "description": "Open a pull request after the draft validates. Requires approval."}
+  ],
+  "user_config": {
+    "trino_host": {"type": "string", "title": "Trino host", "description": "Trino coordinator host. Leave blank for offline authoring.", "required": false},
+    "trino_catalog": {"type": "string", "title": "Trino catalog", "description": "Iceberg catalog name.", "required": false, "default": "iceberg-base"},
+    "trino_jwt_audience": {"type": "string", "title": "Trino JWT audience", "description": "Optional JWT audience.", "required": false},
+    "knox_jwt": {"type": "string", "title": "Knox JWT", "description": "Knox JWT for a live read-only Trino call.", "sensitive": true, "required": false},
+    "trino_stub_mode": {"type": "string", "title": "Trino stub mode", "description": "Set to 1 to stay on fixtures.", "required": false, "default": "0"},
+    "git_api_host": {"type": "string", "title": "Git API host", "description": "GitHub or GitLab API host.", "required": false},
+    "git_repo": {"type": "string", "title": "Git repo", "description": "owner/name for pull requests.", "required": false},
+    "git_token": {"type": "string", "title": "Git token", "description": "Token used only to open a pull request.", "sensitive": true, "required": false}
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "specVersion": "1.2.0",
+  "egressRules": [
+    {"host": "${user_config.trino_host}"},
+    {"host": "${user_config.git_api_host}"},
+    {"host": "pypi.org"},
+    {"host": "files.pythonhosted.org"}
+  ],
+  "mcpServers": [
+    {
+      "name": "pack-authoring-mcp",
+      "tools": [
+        "list_packs_and_bundles",
+        "inspect_pack",
+        "stage_pack_files",
+        "sync_ontology_in_workspace",
+        "introspect_trino_schema",
+        "preview_pack_read",
+        "validate_pack_draft",
+        "simulate_pack_diff",
+        "export_pack_patch",
+        "create_pack_pull_request"
+      ]
+    }
+  ],
+  "user_config": {
+    "trino_host": {"type": "string", "sensitive": false},
+    "trino_catalog": {"type": "string", "sensitive": false},
+    "trino_jwt_audience": {"type": "string", "sensitive": false},
+    "knox_jwt": {"type": "string", "sensitive": true},
+    "trino_stub_mode": {"type": "string", "sensitive": false},
+    "git_api_host": {"type": "string", "sensitive": false},
+    "git_repo": {"type": "string", "sensitive": false},
+    "git_token": {"type": "string", "sensitive": true}
+  },
+  "permissions": [
+    {"action": "allow", "tool": "pack-authoring-mcp__list_packs_and_bundles"},
+    {"action": "allow", "tool": "pack-authoring-mcp__inspect_pack"},
+    {"action": "allow", "tool": "pack-authoring-mcp__stage_pack_files"},
+    {"action": "allow", "tool": "pack-authoring-mcp__sync_ontology_in_workspace"},
+    {"action": "allow", "tool": "pack-authoring-mcp__introspect_trino_schema"},
+    {"action": "allow", "tool": "pack-authoring-mcp__preview_pack_read"},
+    {"action": "allow", "tool": "pack-authoring-mcp__validate_pack_draft"},
+    {"action": "allow", "tool": "pack-authoring-mcp__simulate_pack_diff"},
+    {"action": "allow", "tool": "pack-authoring-mcp__export_pack_patch"},
+    {"action": "ask", "tool": "pack-authoring-mcp__create_pack_pull_request"}
+  ]
+}

@@ -58,6 +58,9 @@ class TwilioMediaStreamAdapter:
         self.outbound.append(frame)
         await self._send(frame)
 
+    async def clear_playback_buffer(self) -> None:
+        await self.clear()
+
     async def transfer_to_emergency_or_adjuster(
         self, call_sid: str, target_e164: str, reason: str
     ) -> None:
