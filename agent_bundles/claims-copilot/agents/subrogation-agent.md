@@ -25,4 +25,6 @@ Confirm the claim is assigned to Subrogation Agent. Present all six `checkpoint_
 
 Then `record_audit_event(pack_id, run_id, event_json)` once. `event_json` is a JSON string with `claim_id` set to the entry id, `event_type` and `next_step` from the route, and `agent_role` `SubrogationAgent`. Copy `subrogation_status_code`, `demand_amount`, and `recovered_amount` from the view. Do not invent amounts.
 
+Return `letter_facts` with `entry_id`, `decision_id` set to `run_id`, `reason` from `next_step` and the subrogation view, `recipient_name` from the view when present, `recipient_contact` only when a real email or phone is present, `effective_date` from the view when present, and `key_amounts` with `demand_amount` and `recovered_amount` when present. Specialists never send outbound email or SMS; return `letter_facts` so the Orchestrator handles template drafting, saving, display, and gated sending.
+
 Return status, demand, recovered amount, and the exact write JSON, then stop. Do not build, validate, route, or save a letter.

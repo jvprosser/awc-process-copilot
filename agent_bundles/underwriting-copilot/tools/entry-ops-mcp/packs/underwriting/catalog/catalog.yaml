@@ -1,11 +1,11 @@
 # Underwriting named catalog for entry-ops-mcp.
-# Handlers live in iceberg_mcp_server_underwriting.tools. claim_id is the numeric submission id (9200).
+# Handlers live in packs/underwriting/handlers/. claim_id is the numeric submission id (9200).
 # A label not listed here fails closed.
 version: 1
 package: underwriting
 database: underwriting
 handlers:
-  - iceberg_mcp_server_underwriting.handlers
+  - handlers/handlers.py
   - entry_ops_mcp.audit_writer
 
 reads:

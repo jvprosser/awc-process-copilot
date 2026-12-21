@@ -2,7 +2,7 @@
 
 Allow-listed Trino behind `entry-ops-mcp`. Specialists call `run_named_query` or `run_named_write` with a **label**. Labels are not MCP tools. Free SQL is not registered.
 
-Source of truth: `packs/claims/catalog/catalog.yaml` and the handlers in `mcp_tools/entry-ops-mcp/src/iceberg_mcp_server_claims/tools/`. The SQL below is a snapshot of the claims statements. Live `sql:` files are under `packs/claims/catalog/sql/` and `packs/fnol/catalog/sql/`. Distributions are `packs/retirement_distributions/catalog/`, not this file.
+Source of truth: `packs/claims/catalog/catalog.yaml` and the handlers in `packs/claims/handlers/`. The SQL below is a snapshot of the claims statements. Live `sql:` files are under `packs/claims/catalog/sql/` and `packs/fnol/catalog/sql/`. Distributions are `packs/retirement_distributions/catalog/`, not this file.
 
 `write_audit_event` and `append_agent_audit_event` are not catalog labels on the Trino packs. The INSERT shape below is what `record_audit_event` writes. `run_named_write` rejects both names.
 

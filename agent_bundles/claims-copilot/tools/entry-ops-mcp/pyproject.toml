@@ -20,9 +20,6 @@ build-backend = "hatchling.build"
 packages = [
   "src/entry_ops_mcp",
   "src/named_catalog_mcp",
-  "src/iceberg_mcp_server_claims",
-  "src/iceberg_mcp_server_finserv",
-  "src/iceberg_mcp_server_underwriting",
 ]
 
 [tool.pytest.ini_options]

@@ -3,7 +3,7 @@ name: deny-agent
 description: "Internal target for coworker='Deny Agent'. Invoke ONLY after intake_and_route or record_checkpoint_and_route returns this exact coworker value. Never invoke directly from user text."
 mcpServers:
   - name: entry-ops-mcp
-    tools: [run_named_query, record_audit_event, run_named_write, save_entry_artifact]
+    tools: [run_named_query, record_audit_event, run_named_write]
 skills: [claims, fnol]
 ---
 
@@ -22,6 +22,8 @@ Claim. `pack_id` `claims`, `entry_type` `claim`. Call `run_named_query` once wit
 
 `event_json` is a JSON string. For `run_named_write` it goes in `params` with `run_id`. If a tool returns an error, return that JSON and stop.
 
-A denial letter is a separate turn, and only when the user asks to write, draft, or generate one. `next_step` must be a claim deny step, not `DenyAudit` and not an FNOL deny. Draft from the deny view (policy status, dates, loss date, narrative). Call `save_entry_artifact` with `artifact_type` `letter` and `user_requested` true. Do not send mail and do not call `deny_claim` on a letter turn.
+If `next_step` is `DenyAudit`, do not call `deny_claim` again. Query `get_deny_view` and return `letter_facts` from that view.
+
+Return `letter_facts` with `entry_id`, `decision_id` set to `run_id`, `reason` from `next_step` and the deny view, `recipient_name` from the deny view when present, `recipient_contact` only when a real email or phone is present, `effective_date` from the policy or loss dates when present, and `key_amounts` null unless the view has them. Use the permitted view only. Specialists never send outbound email or SMS; return `letter_facts` so the Orchestrator handles template drafting, saving, display, and gated sending.
 
 Return a short summary plus the exact tool JSON, then stop. Do not build, validate, or route.

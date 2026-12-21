@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from typing import Any
+from uuid import uuid4
 
 from entry_ops_core.entry import pre_route_text as route_text
 from entry_ops_core.entry import save_entry_artifact as save_artifact
@@ -82,6 +83,77 @@ def save_entry_artifact(
     )
 
 
+def _blank(value: str) -> bool:
+    return not str(value or "").strip()
+
+
+def _placeholder_recipient(value: str) -> bool:
+    text = str(value or "")
+    return "[" in text or "]" in text
+
+
+def send_email_message(
+    pack_id: str,
+    entry_id: str,
+    to: str,
+    subject: str,
+    body: str,
+    run_id: str = "",
+) -> dict[str, Any]:
+    """Dummy email send. No SMTP. Fail closed on blank or placeholder recipients."""
+    if _blank(pack_id) or _blank(entry_id) or _blank(to) or _blank(subject) or _blank(body):
+        return {"ok": False, "error": "pack_id, entry_id, to, subject, and body are required"}
+    recipient = to.strip()
+    if _placeholder_recipient(recipient) or "@" not in recipient:
+        return {"ok": False, "error": "to must be a real email address"}
+    preview = body.strip()
+    if len(preview) > 200:
+        preview = preview[:200]
+    return {
+        "ok": True,
+        "sent": True,
+        "dummy": True,
+        "channel": "email",
+        "message_id": f"email-{pack_id.strip()}-{entry_id.strip()}-{uuid4().hex[:8]}",
+        "pack_id": pack_id.strip(),
+        "entry_id": entry_id.strip(),
+        "run_id": run_id or "",
+        "to": recipient,
+        "subject": subject.strip(),
+        "body_preview": preview,
+    }
+
+
+def send_sms_message(
+    pack_id: str,
+    entry_id: str,
+    to: str,
+    message: str,
+    run_id: str = "",
+) -> dict[str, Any]:
+    """Dummy SMS send. No carrier. Fail closed on blank or placeholder recipients."""
+    if _blank(pack_id) or _blank(entry_id) or _blank(to) or _blank(message):
+        return {"ok": False, "error": "pack_id, entry_id, to, and message are required"}
+    recipient = to.strip()
+    if _placeholder_recipient(recipient) or not any(ch.isdigit() for ch in recipient):
+        return {"ok": False, "error": "to must be a real phone number"}
+    preview = message.strip()
+    if len(preview) > 200:
+        preview = preview[:200]
+    return {
+        "ok": True,
+        "sent": True,
+        "dummy": True,
+        "channel": "sms",
+        "message_id": f"sms-{pack_id.strip()}-{entry_id.strip()}-{uuid4().hex[:8]}",
+        "pack_id": pack_id.strip(),
+        "entry_id": entry_id.strip(),
+        "run_id": run_id or "",
+        "to": recipient,
+        "message_preview": preview,
+    }
+
+
 def build_server():
     """Register entry-ops tools. ``record_audit_event`` is not a destructive write."""
     from mcp.server.fastmcp import FastMCP
@@ -90,6 +162,7 @@ def build_server():
     read_only = {"readOnlyHint": True, "destructiveHint": False}
     precedent = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True}
     destructive = {"readOnlyHint": False, "destructiveHint": True}
+    send = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False}
     audit = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False}
     checkpoint = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False}
     for fn in (intake_and_route, pre_route_text, list_open_entries, run_named_query, save_entry_artifact):
@@ -99,6 +172,8 @@ def build_server():
     mcp.tool(annotations=checkpoint)(record_checkpoint_and_route)
     mcp.tool(annotations=checkpoint)(record_checkpoints_and_route)
     mcp.tool(annotations=destructive)(run_named_write)
+    mcp.tool(annotations=send)(send_email_message)
+    mcp.tool(annotations=send)(send_sms_message)
     return mcp
 
 

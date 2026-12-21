@@ -171,6 +171,10 @@ def test_two_lanes_copy_the_first_onto_the_top_level(tmp_path):
     assert decision["blocking_route"] is None
     assert [lane["lane"] for lane in decision["active_lanes"]] == ["risk_engineering", "senior_uw"]
     assert [lane["probe_id"] for lane in decision["active_lanes"]] == ["A", "B"]
+    assert [lane["matched_cel"] for lane in decision["active_lanes"]] == [
+        "flag_a == true",
+        "flag_b == true",
+    ]
     assert decision["next_step"] == "DO_A"
     assert decision["coworker"] == "Risk Engineering Specialist"
     assert decision["write"] == "write_data_enrichment_request"

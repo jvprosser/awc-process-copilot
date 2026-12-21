@@ -1,0 +1,11 @@
+{
+  "claim_id": "7017",
+  "case_id": "7017",
+  "spine": {
+    "request_status_code": "OPEN",
+    "distribution_type_code": "TERMINATION",
+    "plan_id": "401k-alpha",
+    "participant_id": "P-7017",
+    "requested_amount": 10000
+  }
+}

@@ -6,7 +6,15 @@ import json
 from pathlib import Path
 
 from entry_ops_core.named_catalog import execute
-from iceberg_mcp_server_underwriting.tools.uw_tools import (
+import sys
+
+_HANDLERS = Path(__file__).resolve().parents[3] / "packs" / "underwriting" / "handlers"
+sys.path.insert(0, str(_HANDLERS))
+_sql = sys.modules.get("sql")
+if _sql is not None and Path(getattr(_sql, "__file__", "")).resolve().parent != _HANDLERS:
+    for _name in ("sql", "uw_tools", "uw_writes"):
+        sys.modules.pop(_name, None)
+from uw_tools import (
     get_intake_view,
     get_rating_view,
     get_risk_engineering_view,
@@ -14,6 +22,15 @@ from iceberg_mcp_server_underwriting.tools.uw_tools import (
 
 
 def _rows(sql: str) -> list[dict]:
+    if "ORDER BY created_at DESC" in sql:
+        return [
+            {
+                "decline_id": "dd12013a06e96763",
+                "reason_code": "OUT_OF_APPETITE",
+                "run_id": "run-underwriting-9100-cdec6a58",
+                "created_at": "2026-12-18 18:26:32.814000",
+            }
+        ]
     if "has_ofac_match" in sql:
         return [
             {
@@ -55,6 +72,8 @@ def test_specialist_views_quote_existing_tables(monkeypatch):
     assert intake["intake"]["producer_id"] == "PRD-100"
     assert intake["intake"]["naics_code"] == "541110"
     assert intake["intake"]["has_survey_on_file"] is False
+    assert intake["intake"]["decline_id"] == "dd12013a06e96763"
+    assert intake["intake"]["reason_code"] == "OUT_OF_APPETITE"
     assert risk["risk_engineering"]["total_insured_value"] == 12000000
     assert risk["risk_engineering"]["wind_tier"] == 1
     assert rating["rating"]["financial_score"] == 700

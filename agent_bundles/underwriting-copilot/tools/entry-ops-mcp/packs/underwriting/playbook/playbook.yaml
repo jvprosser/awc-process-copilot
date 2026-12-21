@@ -7,9 +7,10 @@ version: "2.10.0"
 routing_mode: parallel_lanes
 schema_relpath: ontology/submissions.json
 
-# R0.1 is a hard stop. P0C–P0T are all scored. Any hit goes to one review
+# R0.2 and R0.1 are hard stops. P0C–P0T are all scored. Any hit goes to one review
 # with the list attached. P00–P40 stay first-match, and that disposition
 # is recorded but not handed off while a document exception is open.
+#   R0.2 already declined, before document exceptions
 #   R0.1 submission exists
 #   P0C low OCR word confidence, before appetite
 #   P0V statement of values coinsurance or a blank schedule line
@@ -24,8 +25,9 @@ schema_relpath: ontology/submissions.json
 #   P30 high value or construction, P31 protection class
 #   P40 straight-through bind
 # Unmatched files fall through to manual triage.
-# parallel_lanes scores exception_probes, then blocking_priorities, then
-# risk_engineering and senior_uw. priorities is not the walk order in that mode.
+# parallel_lanes scores terminal_probes, then exception_probes, then
+# blocking_priorities, then risk_engineering and senior_uw. priorities is
+# not the walk order in that mode.
 priorities:
   - R0.1
   - P0C_LOW_OCR_CONFIDENCE
@@ -45,6 +47,9 @@ priorities:
   - P30_HIGH_VALUE_OR_NON_STANDARD_CONSTRUCTION
   - P31_SUBSTANDARD_PROTECTION_CLASS
   - P40_ELIGIBLE_FOR_CLEAN_AUTO_BIND
+
+terminal_probes:
+  - R0.2
 
 exception_probes:
   - P0C_LOW_OCR_CONFIDENCE
@@ -83,6 +88,12 @@ lanes:
     - P31_SUBSTANDARD_PROTECTION_CLASS
 
 probes:
+  R0.2:
+    form: ASK
+    title: Submission is already declined
+    when_true: A decline is already on file, or the submission status is DECLINED
+    when_false: The submission has not been declined
+    cel: 'has_decline == true || submission_status_code == "DECLINED"'
   R0.1:
     form: ASK
     title: Submission exists in the case file
@@ -200,6 +211,14 @@ probes:
     cel: 'total_insured_value <= 5000000 && claims_count_36m == 0.0 && financial_score >= 680 && !(["A", "V"].exists(z, z == flood_zone))'
 
 actions:
+  R0.2:
+    - when: ASK_TRUE
+      step: SubmissionAlreadyDeclined
+      agent: UnderwritingIntake
+      coworker: Underwriting Intake Specialist
+      lane: DECLINE
+      terminal: true
+      letter_on_request: true
   R0.1:
     - when: ASK_FALSE
       step: FixDataQuality

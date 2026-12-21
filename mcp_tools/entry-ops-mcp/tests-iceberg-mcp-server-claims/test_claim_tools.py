@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import json
 
-from iceberg_mcp_server_claims.tools import claim_sql, claim_tools
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packs" / "claims" / "handlers"))
+import claim_sql
+import claim_tools
 
 
 def test_claim_spine_sql_contains_claim_id_and_db():

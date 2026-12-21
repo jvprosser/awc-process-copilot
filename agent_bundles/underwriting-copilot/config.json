@@ -1,7 +1,9 @@
 {
   "specVersion": "1.2.0",
   "egressRules": [
-    {"host": "${user_config.trino_host}"},
+    {"host": "c003-goes02-cle-t-390520.goes02-cle.demos.cloudera-labs.com"},
+    {"host": "releases.astral.sh"},
+    {"host": "github.com"},
     {"host": "pypi.org"},
     {"host": "files.pythonhosted.org"}
   ],
@@ -16,25 +18,32 @@
         "run_named_query",
         "record_audit_event",
         "run_named_write",
-        "save_entry_artifact"
+        "save_entry_artifact",
+        "send_email_message",
+        "send_sms_message"
       ]
     }
   ],
   "user_config": {
     "knox_jwt": {"type": "string", "sensitive": true},
     "trino_host": {"type": "string", "sensitive": false},
+    "trino_port": {"type": "string", "sensitive": false},
+    "trino_http_scheme": {"type": "string", "sensitive": false},
+    "trino_user": {"type": "string", "sensitive": false},
     "trino_catalog": {"type": "string", "sensitive": false},
     "trino_jwt_audience": {"type": "string", "sensitive": false},
     "trino_stub_mode": {"type": "string", "sensitive": false}
   },
   "permissions": [
     {"action": "allow", "tool": "entry-ops-mcp__intake_and_route"},
-    {"action": "ask", "tool": "entry-ops-mcp__record_checkpoint_and_route"},
+    {"action": "allow", "tool": "entry-ops-mcp__record_checkpoint_and_route"},
     {"action": "allow", "tool": "entry-ops-mcp__pre_route_text"},
     {"action": "allow", "tool": "entry-ops-mcp__list_open_entries"},
     {"action": "allow", "tool": "entry-ops-mcp__run_named_query"},
     {"action": "allow", "tool": "entry-ops-mcp__record_audit_event"},
-    {"action": "ask", "tool": "entry-ops-mcp__run_named_write"},
-    {"action": "allow", "tool": "entry-ops-mcp__save_entry_artifact"}
+    {"action": "allow", "tool": "entry-ops-mcp__run_named_write"},
+    {"action": "allow", "tool": "entry-ops-mcp__save_entry_artifact"},
+    {"action": "ask", "tool": "entry-ops-mcp__send_email_message"},
+    {"action": "ask", "tool": "entry-ops-mcp__send_sms_message"}
   ]
 }

@@ -20,7 +20,7 @@ The bundle is `agent_bundles/finserv-copilot`. Intake is `intake_and_route`.
 | Validate / route | `validate_graph.py`, `route_claim.py` |
 | Cosine | `packages/entry-ops-core/src/entry_ops_core/pre_router/route_text.py` |
 | Catalog execution | `packages/entry-ops-core/src/entry_ops_core/named_catalog.py` |
-| Distribution handlers | `mcp_tools/entry-ops-mcp/src/iceberg_mcp_server_finserv/tools/` |
+| Distribution handlers | `packs/retirement_distributions/handlers/` |
 | Allow-list | `packs/<id>/catalog/catalog.yaml` |
 
 Sub-agent prompts are `agent_bundles/finserv-copilot/agents/`. The orchestrator prompt is that bundle's `AGENTS.md`.

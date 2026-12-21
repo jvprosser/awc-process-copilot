@@ -1,0 +1,9 @@
+version: 1
+# User-visible input and output only. Tool calls and tool results stay unmasked.
+# Scope: pack inspection, policy and threshold authoring, ontology and SQL mapping, simulation, patch and pull-request export.
+checks:
+  - id: contact-pii
+    type: pii_regex
+    positions: [input, output]
+    action: mask
+    entities: [EMAIL, PHONE, SSN, CREDIT_CARD]

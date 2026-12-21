@@ -243,10 +243,10 @@ def test_pack_catalog_handlers_are_declared():
     dist = load_catalog(ROOT / "packs" / "retirement_distributions" / "catalog" / "catalog.yaml")
     assert dist["package"] == "finserv"
     assert dist["database"] == "retirement_distributions"
-    assert "iceberg_mcp_server_finserv.handlers" in dist["handlers"]
+    assert "handlers/handlers.py" in dist["handlers"]
     uw = load_catalog(ROOT / "packs" / "underwriting" / "catalog" / "catalog.yaml")
     assert uw["package"] == "underwriting"
-    assert "iceberg_mcp_server_underwriting.handlers" in uw["handlers"]
+    assert "handlers/handlers.py" in uw["handlers"]
     for catalog in (dist, uw):
         for section in ("reads", "writes"):
             for spec in catalog[section].values():

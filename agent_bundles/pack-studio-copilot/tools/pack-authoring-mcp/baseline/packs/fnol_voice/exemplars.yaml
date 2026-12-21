@@ -1,0 +1,7 @@
+catalog_version: 1
+labels:
+  - FNOL
+exemplars:
+  - id: V01
+    label: FNOL
+    text: Caller is on the phone to report a new auto loss.

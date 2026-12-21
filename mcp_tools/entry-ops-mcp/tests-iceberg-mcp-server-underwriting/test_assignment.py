@@ -4,8 +4,17 @@ from __future__ import annotations
 
 import json
 
-from iceberg_mcp_server_underwriting.tools import sql as uw_sql
-from iceberg_mcp_server_underwriting.tools import uw_tools
+import sys
+from pathlib import Path
+
+_HANDLERS = Path(__file__).resolve().parents[3] / "packs" / "underwriting" / "handlers"
+sys.path.insert(0, str(_HANDLERS))
+_sql = sys.modules.get("sql")
+if _sql is not None and Path(getattr(_sql, "__file__", "")).resolve().parent != _HANDLERS:
+    for _name in ("sql", "uw_tools", "uw_writes"):
+        sys.modules.pop(_name, None)
+import sql as uw_sql
+import uw_tools
 
 
 def test_list_sql_filters_role_and_terminal_status():
@@ -14,6 +23,7 @@ def test_list_sql_filters_role_and_terminal_status():
     assert "is_current_assignment = TRUE" in statement
     assert "r.party_id = 14" in statement
     assert "NOT IN ('DECLINED', 'QUOTED')" in statement
+    assert "submission_decline" in statement
     assert '"iceberg-base"."underwriting".submission_party_role' in statement
     assert '"iceberg-base"."underwriting".person' in statement
 
@@ -60,6 +70,8 @@ def test_list_handler_returns_name_and_rows():
 def test_snapshot_sql_projects_current_underwriter():
     statement = uw_sql.submission_snapshot_sql(9107, "underwriting")
     assert "has_underwriter" in statement
+    assert "has_decline" in statement
+    assert "submission_decline" in statement
     assert "role_type_code = 'UNDERWRITER'" in statement
     assert "is_current_assignment = TRUE" in statement
     assert "s.submission_id = 9107" in statement
@@ -95,6 +107,14 @@ def test_snapshot_sql_projects_current_underwriter():
     assert "tenant_roster_unit" in statement
     assert "tenant_roster_needs_review" in statement
     assert "no commercial cooking" in statement
+    assert "AS STRING" not in statement
+    assert "GROUP_CONCAT" not in statement
+    assert "INSTR(" not in statement
+    assert "unix_timestamp" not in statement
+    assert "CAST(page_index AS VARCHAR)" in statement
+    assert "strpos(" in statement
+    assert "array_join(" in statement
+    assert "date_parse(" in statement
 
 
 def test_low_confidence_sql_joins_word_to_field():

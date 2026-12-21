@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import Any, Mapping
 
 import celpy
 from celpy.adapter import json_to_cel
@@ -53,6 +53,7 @@ _STR_KEYS = (
     "intake_purpose_code",
     "triage_status_code",
     "fnol_number",
+    "submission_status_code",
 )
 _NUM_KEYS = (
     "rmd_shortfall_amount",
@@ -111,10 +112,14 @@ _BOOL_KEYS = (
     "large_loss_needs_review",
     "tenant_roster_present",
     "tenant_roster_needs_review",
+    "has_decline",
 )
 
 
-def flatten_case(case: dict[str, Any]) -> dict[str, Any]:
+def flatten_case(
+    case: dict[str, Any],
+    field_types: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     """Lift nested signals onto the root the same way YAML get_path did."""
     out = {k: v for k, v in case.items() if k != "signals"}
     nested = case.get("signals")
@@ -157,6 +162,42 @@ def flatten_case(case: dict[str, Any]) -> dict[str, Any]:
             out[key] = False
         elif not isinstance(value, bool):
             out[key] = str(value).strip().lower() in {"true", "1", "yes"}
+    extra_num_keys = {
+        key for key, kind in (field_types or {}).items() if kind == "numeric"
+    } - set(_NUM_KEYS)
+    extra_bool_keys = {
+        key for key, kind in (field_types or {}).items() if kind == "boolean"
+    } - set(_BOOL_KEYS)
+    for key in extra_num_keys:
+        if key not in out or out[key] is None or out[key] == "":
+            continue
+        raw = out[key]
+        if isinstance(raw, bool):
+            continue
+        if isinstance(raw, (int, float)):
+            out[key] = float(raw)
+        elif isinstance(raw, str):
+            try:
+                out[key] = float(raw.strip())
+            except ValueError:
+                continue
+    for key in extra_bool_keys:
+        if key not in out or out[key] is None or out[key] == "":
+            continue
+        raw = out[key]
+        if isinstance(raw, bool):
+            continue
+        if isinstance(raw, str):
+            text = raw.strip().lower()
+            if text in {"true", "1", "yes"}:
+                out[key] = True
+            elif text in {"false", "0", "no"}:
+                out[key] = False
+        elif isinstance(raw, int):
+            if raw == 1:
+                out[key] = True
+            elif raw == 0:
+                out[key] = False
     out["eval_date"] = date.today().isoformat()
     return out
 
@@ -172,9 +213,13 @@ def compile_cel(expr: str) -> Any:
     return program
 
 
-def eval_cel(expr: str, case: dict[str, Any]) -> bool:
+def eval_cel(
+    expr: str,
+    case: dict[str, Any],
+    field_types: Mapping[str, str] | None = None,
+) -> bool:
     """Return True when the CEL expression is true on the flattened case JSON."""
     program = compile_cel(expr)
-    activation = json_to_cel(flatten_case(case))
+    activation = json_to_cel(flatten_case(case, field_types))
     result = program.evaluate(activation)
     return bool(result)

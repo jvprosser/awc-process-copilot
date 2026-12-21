@@ -1,6 +1,6 @@
 # MCP Fork Charter
 
-**Status:** Superseded. The Impala forks were absorbed into `mcp_tools/entry-ops-mcp`. `mcp_forks/` is gone. The live server is `entry-ops-mcp` (Trino, Knox JWT). Handler code is `mcp_tools/entry-ops-mcp/src/iceberg_mcp_server_{claims,finserv,underwriting}/tools/`. Catalogs are `packs/*/catalog/catalog.yaml`.
+**Status:** Superseded. The Impala forks were absorbed into `mcp_tools/entry-ops-mcp`. `mcp_forks/` is gone. The live server is `entry-ops-mcp` (Trino, Knox JWT). Handler code is `packs/claims/handlers/`, `packs/underwriting/handlers/`, and `packs/retirement_distributions/handlers/`. Catalogs are `packs/*/catalog/catalog.yaml`.
 
 **Date:** 2026-08-03  
 **Program:** Car insurance claims semantic layer — historical Agent Studio charter. The text below describes that fork plan, not the current layout.

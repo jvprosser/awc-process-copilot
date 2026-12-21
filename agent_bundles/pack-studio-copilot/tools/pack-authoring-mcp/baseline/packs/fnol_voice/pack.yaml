@@ -1,0 +1,14 @@
+id: fnol_voice
+entry_type: fnol
+case_id_param: claim_id
+ontology: ontology/fnol.json
+playbook: playbook/playbook.yaml
+exemplars: exemplars.yaml
+graph:
+  builder: fnol
+  case_class: FirstNoticeOfLoss
+intake:
+  spine_label: get_fnol_voice_spine
+  signals_label: get_fnol_voice_routing_signals
+catalog:
+  database: car_insurance_claims

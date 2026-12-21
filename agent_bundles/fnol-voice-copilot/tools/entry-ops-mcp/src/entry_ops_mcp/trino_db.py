@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -35,6 +36,54 @@ def require_jwt() -> str:
     return token
 
 
+_PRINCIPAL_CLAIMS = (
+    "sub",
+    "preferred_username",
+    "username",
+    "user_name",
+    "upn",
+    "unique_name",
+)
+
+
+def _jwt_sub(token: str) -> str:
+    raw = token.strip()
+    if raw.lower().startswith("bearer "):
+        raw = raw[7:].strip()
+    raw = raw.strip('"').strip("'")
+    parts = raw.split(".")
+    if len(parts) < 2:
+        return ""
+    padded = parts[1] + "=" * (-len(parts[1]) % 4)
+    normalized = padded.replace("+", "-").replace("/", "_")
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(normalized.encode("ascii")))
+    except (ValueError, json.JSONDecodeError):
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    for key in _PRINCIPAL_CLAIMS:
+        value = payload.get(key)
+        text = str(value).strip() if value else ""
+        if text:
+            return text
+    return ""
+
+
+def session_user() -> str:
+    """Trino session user. ``TRINO_USER`` overrides the Knox token principal."""
+    chosen = os.getenv("TRINO_USER", "").strip()
+    if chosen:
+        return chosen
+    principal = _jwt_sub(require_jwt())
+    if not principal:
+        raise RuntimeError(
+            "Trino auth failed closed: knox_jwt has no principal "
+            "(user_config.knox_jwt)"
+        )
+    return principal
+
+
 def quote_ident(value: str, kind: str = "identifier") -> str:
     pattern = _CATALOG_IDENT if kind == "catalog" else _IDENT
     if not pattern.match(value or ""):
@@ -62,7 +111,7 @@ def connect(schema: str | None = None):
     return trino.dbapi.connect(
         host=host,
         port=int(port_text) if port_text.isdigit() else 443,
-        user=os.getenv("TRINO_USER", "awc"),
+        user=session_user(),
         catalog=catalog,
         schema=schema or None,
         http_scheme=scheme if scheme in ("http", "https") else "https",

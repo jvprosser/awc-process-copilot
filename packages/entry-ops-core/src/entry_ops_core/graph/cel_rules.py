@@ -53,6 +53,7 @@ _STR_KEYS = (
     "intake_purpose_code",
     "triage_status_code",
     "fnol_number",
+    "submission_status_code",
 )
 _NUM_KEYS = (
     "rmd_shortfall_amount",
@@ -111,6 +112,7 @@ _BOOL_KEYS = (
     "large_loss_needs_review",
     "tenant_roster_present",
     "tenant_roster_needs_review",
+    "has_decline",
 )
 
 

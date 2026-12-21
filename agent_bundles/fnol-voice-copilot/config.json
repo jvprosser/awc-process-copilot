@@ -1,7 +1,9 @@
 {
   "specVersion": "1.2.0",
   "egressRules": [
-    {"host": "${user_config.trino_host}"},
+    {"host": "c003-goes02-cle-t-390520.goes02-cle.demos.cloudera-labs.com"},
+    {"host": "releases.astral.sh"},
+    {"host": "github.com"},
     {"host": "api.mistral.ai"},
     {"host": "pypi.org"},
     {"host": "files.pythonhosted.org"}
@@ -25,6 +27,9 @@
   "user_config": {
     "knox_jwt": {"type": "string", "sensitive": true},
     "trino_host": {"type": "string", "sensitive": false},
+    "trino_port": {"type": "string", "sensitive": false},
+    "trino_http_scheme": {"type": "string", "sensitive": false},
+    "trino_user": {"type": "string", "sensitive": false},
     "trino_catalog": {"type": "string", "sensitive": false},
     "trino_stub_mode": {"type": "string", "sensitive": false}
   },

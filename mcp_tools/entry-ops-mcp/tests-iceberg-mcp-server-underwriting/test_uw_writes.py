@@ -4,8 +4,17 @@ from __future__ import annotations
 
 import json
 
-from iceberg_mcp_server_underwriting.tools import uw_writes
-from iceberg_mcp_server_underwriting.tools.uw_writes import PROBE_CEL
+import sys
+from pathlib import Path
+
+_HANDLERS = Path(__file__).resolve().parents[3] / "packs" / "underwriting" / "handlers"
+sys.path.insert(0, str(_HANDLERS))
+_sql = sys.modules.get("sql")
+if _sql is not None and Path(getattr(_sql, "__file__", "")).resolve().parent != _HANDLERS:
+    for _name in ("sql", "uw_tools", "uw_writes"):
+        sys.modules.pop(_name, None)
+import uw_writes
+from uw_writes import PROBE_CEL
 
 _P40 = "P40_ELIGIBLE_FOR_CLEAN_AUTO_BIND"
 
@@ -17,6 +26,7 @@ def _snapshot_row():
         "class_code": "5411",
         "total_insured_value": 1999999,
         "submission_status_code": "OPEN",
+        "has_decline": False,
         "is_in_flood_plain": False,
         "inspection_completed": False,
         "flood_zone": "NONE",
@@ -72,6 +82,68 @@ def test_quote_computes_premium_from_snapshot():
     assert "P40_ELIGIBLE_FOR_CLEAN_AUTO_BIND" in calls[1]
     assert "financial_score >= 680" in calls[1]
     assert "1999999" in calls[1]
+
+
+def _decline_event(**extra):
+    body = {
+        "claim_id": "9103",
+        "reason_code": "OUT_OF_APPETITE",
+        "playbook_version": "2.10.0",
+        "probe_id": "P00_PROHIBITED_CLASS_CODE",
+        "cel": PROBE_CEL["P00_PROHIBITED_CLASS_CODE"],
+    }
+    body.update(extra)
+    return json.dumps(body)
+
+
+def test_decline_sets_status_declined():
+    calls: list[str] = []
+    raw = uw_writes.write_submission_decline(
+        "demo-SUB-9100-e2e",
+        _decline_event(),
+        execute_dml=lambda sql: calls.append(sql) or "Query executed successfully.",
+        query_rows=lambda sql: [_snapshot_row()],
+    )
+    payload = json.loads(raw)
+    assert payload["ok"] is True
+    assert payload["table"] == "submission_decline"
+    assert len(calls) == 3
+    assert "INSERT INTO" in calls[0]
+    assert "submission_decline" in calls[0]
+    assert "UPDATE" in calls[1]
+    assert "submission_status_code = 'DECLINED'" in calls[1]
+    assert "submissions" in calls[1]
+    assert "agent_run_audit" in calls[2]
+
+
+def test_decline_rejects_existing_decline_row():
+    calls: list[str] = []
+    row = _snapshot_row()
+    row["has_decline"] = True
+    raw = uw_writes.write_submission_decline(
+        "demo-SUB-9100-e2e",
+        _decline_event(),
+        execute_dml=lambda sql: calls.append(sql) or "Query executed successfully.",
+        query_rows=lambda sql: [row],
+    )
+    payload = json.loads(raw)
+    assert payload["error"] == "submission is already declined"
+    assert calls == []
+
+
+def test_decline_rejects_declined_status():
+    calls: list[str] = []
+    row = _snapshot_row()
+    row["submission_status_code"] = "DECLINED"
+    raw = uw_writes.write_submission_decline(
+        "demo-SUB-9100-e2e",
+        _decline_event(),
+        execute_dml=lambda sql: calls.append(sql) or "Query executed successfully.",
+        query_rows=lambda sql: [row],
+    )
+    payload = json.loads(raw)
+    assert payload["error"] == "submission is already declined"
+    assert calls == []
 
 
 def test_decline_rejects_invented_reason():

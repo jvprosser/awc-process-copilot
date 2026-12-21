@@ -1,0 +1,34 @@
+# Rollover fixture catalog for entry-ops-mcp.
+# Reads are JSON files under fixtures/. Writes do not touch Trino.
+version: 1
+package: fixtures
+database: retirement_rollovers
+
+reads:
+  get_rollover_spine:
+    required: [claim_id]
+    optional: [database, case_id]
+    summary: Rollover request spine
+    fixture: fixtures/get_rollover_spine
+  get_rollover_routing_signals:
+    required: [claim_id]
+    optional: [database, case_id]
+    summary: Rollover routing signals
+    fixture: fixtures/get_rollover_routing_signals
+  get_erisa_review_view:
+    required: [claim_id]
+    optional: [database, case_id]
+    summary: ERISA / spousal-consent review view
+    fixture: fixtures/get_erisa_review_view
+
+writes:
+  write_audit_event:
+    required: [run_id, event_json]
+    optional: [database]
+    summary: Fixture audit write (no Impala)
+    fixture_write: true
+  promote_audit_run:
+    required: [run_id]
+    optional: [database]
+    summary: Fixture promote (no Impala)
+    fixture_write: true

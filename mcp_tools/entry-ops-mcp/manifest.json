@@ -19,9 +19,11 @@
         "TRINO_HOST": "${user_config.trino_host}",
         "TRINO_PORT": "${user_config.trino_port}",
         "TRINO_HTTP_SCHEME": "${user_config.trino_http_scheme}",
+        "TRINO_USER": "${user_config.trino_user}",
         "TRINO_CATALOG": "${user_config.trino_catalog}",
         "ENTRY_SESSION_DIR": "${user_config.entry_session_dir}",
-        "TRINO_STUB_MODE": "${user_config.trino_stub_mode}"
+        "TRINO_STUB_MODE": "${user_config.trino_stub_mode}",
+        "OPENSSL_CONF": "${__dirname}/openssl.cnf"
       }
     }
   },
@@ -68,6 +70,14 @@
     {
       "name": "save_entry_artifact",
       "description": "Save a letter or SMS artifact for an entry."
+    },
+    {
+      "name": "send_email_message",
+      "description": "Dummy email send. Requires a real recipient. Does not open SMTP."
+    },
+    {
+      "name": "send_sms_message",
+      "description": "Dummy SMS send. Requires a real phone number. Does not contact a carrier."
     }
   ],
   "user_config": {
@@ -88,6 +98,12 @@
       "type": "string",
       "title": "Trino host",
       "description": "Trino coordinator host name. Port 443 and https are the connection defaults.",
+      "required": false
+    },
+    "trino_user": {
+      "type": "string",
+      "title": "Trino user",
+      "description": "Session user. Overrides the Knox token principal. Leave blank to use the token.",
       "required": false
     },
     "trino_catalog": {

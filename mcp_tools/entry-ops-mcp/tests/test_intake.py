@@ -25,6 +25,10 @@ FIELDS = (
     "routing_summary",
     "checks",
     "reason_probe_ids",
+    "probe_id",
+    "playbook_version",
+    "matched_cel",
+    "reason_code",
     "checkpoint_key",
     "checkpoint_prompt",
     "allowed_values",
@@ -250,6 +254,42 @@ def test_underwriting_intake_passes_parallel_lanes(monkeypatch, tmp_path):
     assert result["next_step"] == "ORDER_RISK_ENGINEERING_SURVEY"
     assert "reason_probe_ids" in result
     assert re.fullmatch(r"run-underwriting-9106-[0-9a-f]{8}", result["run_id"])
+    _no_leaks(result)
+
+
+def test_underwriting_decline_intake_exposes_write_fields(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENTRY_SESSION_DIR", str(tmp_path))
+    root = Path(__file__).resolve().parents[3]
+    spine = json.loads(
+        (root / "packs/underwriting/fixtures/get_submission_spine/9100.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    signals = json.loads(
+        (
+            root / "packs/underwriting/fixtures/get_submission_routing_signals/9100.json"
+        ).read_text(encoding="utf-8")
+    )
+
+    def query(pack_id, op, label, entry_id=None, params=None):
+        if "spine" in label:
+            return spine
+        return signals
+
+    result = intake_and_route("underwriting", "submission", "9100", query=query)
+    route = result["blocking_route"]
+    assert route["next_step"] == "DECLINE_UNINSURABLE_CLASS"
+    assert route["write"] == "write_submission_decline"
+    assert route["probe_id"] == "P00_PROHIBITED_CLASS_CODE"
+    assert route["playbook_version"] == "2.10.0"
+    assert route["reason_code"] == "OUT_OF_APPETITE"
+    assert route["matched_cel"] == (
+        '["325120", "325920", "713210", "424710"].exists(c, c == naics_code)'
+    )
+    assert result["probe_id"] == "P00_PROHIBITED_CLASS_CODE"
+    assert result["playbook_version"] == "2.10.0"
+    assert result["matched_cel"] == route["matched_cel"]
+    assert re.fullmatch(r"run-underwriting-9100-[0-9a-f]{8}", result["run_id"])
     _no_leaks(result)
 
 

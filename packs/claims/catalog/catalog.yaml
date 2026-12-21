@@ -1,9 +1,9 @@
-# Claims catalog. SQL files are Trino ANSI. Handlers run in entry-ops-mcp.
+# Claims catalog. SQL files are Trino ANSI. Handlers live in packs/claims/handlers/.
 version: 1
 package: claims
 database: car_insurance_claims
 handlers:
-  - iceberg_mcp_server_claims.handlers
+  - handlers/handlers.py
   - entry_ops_mcp.audit_writer
 reads:
   get_claim_spine:

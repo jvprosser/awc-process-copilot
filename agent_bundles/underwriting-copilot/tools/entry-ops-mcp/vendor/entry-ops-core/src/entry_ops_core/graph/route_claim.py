@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 import yaml
 
@@ -20,7 +20,9 @@ from entry_ops_core.paths import default_playbook_path
 
 _LATER_NOTE = "Later playbook checks were not run."
 SAFE_VOICE_FIELDS = frozenset({"policy_number", "fnol_number", "vehicle_label", "loss_date"})
+MAGPIE_PCM_SAMPLE_RATES = frozenset({8000, 16000, 22050, 44100, 48000})
 _VOICE_TOKEN = re.compile(r"\{\{([^}]*)\}\}")
+_VOICE_BRACKET = re.compile(r"\[(?:pace|emotion)=[^\]]*\]")
 _DEFAULT_TITLE = "No earlier check assigned work"
 _MODES = {"first_match", "parallel_lanes"}
 _LANE_KEYS = (
@@ -32,6 +34,7 @@ _LANE_KEYS = (
     "allowed_tools",
     "terminal",
     "routing_summary",
+    "matched_cel",
     "checkpoint_key",
     "checkpoint_prompt",
     "allowed_values",
@@ -44,6 +47,7 @@ def route_claim(
     claim_id: int | str,
     *,
     playbook_path: str | Path | None = None,
+    field_types: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run playbook probes in priority order; return next step / agent / tools."""
     if not isinstance(case, dict):
@@ -53,9 +57,9 @@ def route_claim(
     mode = _routing_mode(playbook)
     if mode == "parallel_lanes":
         _validate_parallel_playbook(playbook)
-        return _route_parallel(case, claim_id, playbook)
+        return _route_parallel(case, claim_id, playbook, field_types)
     if playbook.get("exception_probes"):
-        return _route_with_exceptions(case, claim_id, playbook)
+        return _route_with_exceptions(case, claim_id, playbook, field_types)
     priorities = list(playbook.get("priorities") or [])
     probes = playbook.get("probes") or {}
     matched: list[dict[str, Any]] = []
@@ -64,7 +68,7 @@ def route_claim(
         form = str(probe_cfg.get("form") or "ASK").upper()
         if str(probe_cfg.get("cel") or "").strip():
             form = "ASK"
-        result = _exec_probe(case, probe_cfg, form)
+        result = _exec_probe(case, probe_cfg, form, field_types)
         action = _match_action(playbook, probe_id, form, result)
         assigned = action is not None
         matched.append(_trace_entry(probe_id, probe_cfg, form, result, assigned))
@@ -77,6 +81,7 @@ def route_claim(
                 terminal=bool(action.get("terminal")),
                 playbook_version=_playbook_version(playbook),
                 case=case,
+                playbook=playbook,
             )
 
     default = playbook.get("default_action", {})
@@ -89,6 +94,7 @@ def route_claim(
         playbook_version=_playbook_version(playbook),
         reason_text=_default_disposition_reason(case),
         case=case,
+        playbook=playbook,
     )
 
 
@@ -96,6 +102,7 @@ def _route_with_exceptions(
     case: dict[str, Any],
     claim_id: int | str,
     playbook: dict[str, Any],
+    field_types: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Score every exception probe, then first-match the disposition."""
     priorities = list(playbook.get("priorities") or [])
@@ -110,7 +117,7 @@ def _route_with_exceptions(
         form = str(probe_cfg.get("form") or "ASK").upper()
         if str(probe_cfg.get("cel") or "").strip():
             form = "ASK"
-        result = _exec_probe(case, probe_cfg, form)
+        result = _exec_probe(case, probe_cfg, form, field_types)
         action = _match_action(playbook, probe_id, form, result)
         entry = _trace_entry(probe_id, probe_cfg, form, result, action is not None)
         trace.append(entry)
@@ -138,6 +145,7 @@ def _route_with_exceptions(
             terminal=bool(action.get("terminal")),
             playbook_version=version,
             case=case,
+            playbook=playbook,
         )
 
     default = playbook.get("default_action", {})
@@ -161,6 +169,7 @@ def _route_with_exceptions(
         playbook_version=version,
         reason_text=_default_disposition_reason(case),
         case=case,
+        playbook=playbook,
     )
 
 
@@ -192,6 +201,10 @@ def _validate_parallel_playbook(playbook: dict[str, Any]) -> None:
         playbook.get("exception_probes"), list
     ):
         raise ValueError("exception_probes must be a list")
+    if "terminal_probes" in playbook and not isinstance(
+        playbook.get("terminal_probes"), list
+    ):
+        raise ValueError("terminal_probes must be a list")
     owners: dict[str, str] = {}
 
     def claim(probe_id: str, owner: str) -> None:
@@ -199,11 +212,13 @@ def _validate_parallel_playbook(playbook: dict[str, Any]) -> None:
             raise ValueError(f"probe {probe_id} is not in probes")
         if probe_id in owners:
             raise ValueError(
-                f"probe {probe_id} is in more than one of exception_probes, "
-                "blocking_priorities, or lanes"
+                f"probe {probe_id} is in more than one of terminal_probes, "
+                "exception_probes, blocking_priorities, or lanes"
             )
         owners[probe_id] = owner
 
+    for probe_id in playbook.get("terminal_probes") or []:
+        claim(str(probe_id), "terminal_probes")
     for probe_id in playbook.get("exception_probes") or []:
         claim(str(probe_id), "exception_probes")
     for probe_id in playbook.get("blocking_priorities") or []:
@@ -226,8 +241,10 @@ def _route_parallel(
     case: dict[str, Any],
     claim_id: int | str,
     playbook: dict[str, Any],
+    field_types: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Exceptions, then blocking stops, then one first-match per lane."""
+    """Terminal stops, then exceptions, then blocking stops, then one first-match per lane."""
+    terminal_ids = [str(probe_id) for probe_id in (playbook.get("terminal_probes") or [])]
     exception_ids = [str(probe_id) for probe_id in (playbook.get("exception_probes") or [])]
     blocking = [str(probe_id) for probe_id in (playbook.get("blocking_priorities") or [])]
     lanes = playbook.get("lanes") or {}
@@ -237,16 +254,31 @@ def _route_parallel(
     version = _playbook_version(playbook)
 
     trace: list[dict[str, Any]] = []
+    if terminal_ids:
+        blocked = _first_blocking(
+            case,
+            claim_id,
+            playbook,
+            terminal_ids,
+            trace,
+            remaining=[],
+            version=version,
+            field_types=field_types,
+        )
+        if blocked is not None:
+            return blocked
+        trace = []
+
     found: list[dict[str, Any]] = []
     for probe_id in exception_ids:
-        action, entry, probe_cfg = _eval_probe(case, playbook, probe_id)
+        action, entry, probe_cfg = _eval_probe(case, playbook, probe_id, field_types)
         trace.append(entry)
         if action is not None:
             found.append(_exception_item(case, probe_id, probe_cfg, action, entry))
 
     if found:
         for idx, probe_id in enumerate(disposition_ids):
-            action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id)
+            action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id, field_types)
             trace.append(entry)
             if action is None:
                 continue
@@ -282,6 +314,7 @@ def _route_parallel(
         trace,
         remaining=lane_ids + late_blocking,
         version=version,
+        field_types=field_types,
     )
     if blocked is not None:
         return blocked
@@ -292,7 +325,7 @@ def _route_parallel(
         ids = [str(probe_id) for probe_id in probe_ids]
         lane_trace: list[dict[str, Any]] = []
         for idx, probe_id in enumerate(ids):
-            action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id)
+            action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id, field_types)
             lane_trace.append(entry)
             fallback_trace.append(entry)
             if action is None:
@@ -305,6 +338,7 @@ def _route_parallel(
                 terminal=bool(action.get("terminal")),
                 playbook_version=version,
                 case=case,
+                playbook=playbook,
             )
             matched.append((str(lane_name), probe_id, decision))
             break
@@ -317,6 +351,7 @@ def _route_parallel(
             fallback_trace,
             remaining=[],
             version=version,
+            field_types=field_types,
         )
         if blocked is not None:
             return blocked
@@ -330,6 +365,7 @@ def _route_parallel(
             playbook_version=version,
             reason_text=_default_disposition_reason(case),
             case=case,
+            playbook=playbook,
         )
         return _as_parallel(decision, None, [])
 
@@ -368,9 +404,10 @@ def _first_blocking(
     *,
     remaining: list[str],
     version: str | None,
+    field_types: Mapping[str, str] | None = None,
 ) -> dict[str, Any] | None:
     for idx, probe_id in enumerate(probe_ids):
-        action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id)
+        action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id, field_types)
         trace.append(entry)
         if action is None:
             continue
@@ -382,6 +419,7 @@ def _first_blocking(
             terminal=bool(action.get("terminal")),
             playbook_version=version,
             case=case,
+            playbook=playbook,
         )
         return _as_blocking(decision)
     return None
@@ -391,12 +429,13 @@ def _eval_probe(
     case: dict[str, Any],
     playbook: dict[str, Any],
     probe_id: str,
+    field_types: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any], dict[str, Any]]:
     probe_cfg = (playbook.get("probes") or {})[probe_id]
     form = str(probe_cfg.get("form") or "ASK").upper()
     if str(probe_cfg.get("cel") or "").strip():
         form = "ASK"
-    result = _exec_probe(case, probe_cfg, form)
+    result = _exec_probe(case, probe_cfg, form, field_types)
     action = _match_action(playbook, probe_id, form, result)
     entry = _trace_entry(probe_id, probe_cfg, form, result, action is not None)
     return action, entry, probe_cfg
@@ -467,6 +506,7 @@ def _exception_decision(
         terminal=bool(review.get("terminal", True)),
         playbook_version=playbook_version,
         case=case,
+        playbook=playbook,
     )
     decision["exceptions"] = found
     disposition = {
@@ -559,10 +599,15 @@ def _load_playbook(playbook_path: str | Path | None) -> dict[str, Any]:
         return yaml.safe_load(f)
 
 
-def _exec_probe(case: dict[str, Any], probe_cfg: dict[str, Any], form: str) -> Any:
+def _exec_probe(
+    case: dict[str, Any],
+    probe_cfg: dict[str, Any],
+    form: str,
+    field_types: Mapping[str, str] | None = None,
+) -> Any:
     cel = probe_cfg.get("cel")
     if cel is not None and str(cel).strip():
-        return eval_cel(str(cel), case)
+        return eval_cel(str(cel), case, field_types)
     if form == "ASK":
         return eval_match(probe_cfg.get("match") or {}, case)
     if form == "SELECT":
@@ -667,6 +712,7 @@ def _decision(
     playbook_version: str | None = None,
     reason_text: str | None = None,
     case: dict[str, Any] | None = None,
+    playbook: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     step = action.get("step")
     assigned = next((p for p in probe_trace if p.get("status") == "assigned"), None)
@@ -722,12 +768,17 @@ def _decision(
     reason_code = _optional_str(action, "reason_code")
     if reason_code:
         decision["reason_code"] = reason_code
-    if assigned and assigned.get("cel"):
-        decision["matched_cel"] = assigned["cel"]
+    if assigned:
+        decision["probe_id"] = assigned["probe_id"]
+        if assigned.get("cel"):
+            decision["matched_cel"] = assigned["cel"]
     decision["routing_summary"] = format_routing_summary(decision)
     voxtral = render_voxtral_directive(action, case or {})
     if voxtral is not None:
         decision["voxtral"] = voxtral
+    voice = render_voice_directive(action, case or {}, playbook=playbook)
+    if voice is not None:
+        decision["voice"] = voice
     return decision
 
 
@@ -774,6 +825,135 @@ def render_voxtral_directive(action: dict[str, Any], case_doc: dict[str, Any]) -
     for key in ("speaking_line", "reprompt_line", "filler_line"):
         if key in raw:
             out[key] = render_text(raw.get(key))
+    return out
+
+
+def collect_open_playbook_checkpoints(
+    playbook: dict[str, Any],
+    case_doc: dict[str, Any],
+    active_checkpoint_key: str | None = None,
+) -> list[dict[str, Any]]:
+    """Open checkpoint slots in priority order. Filled keys are omitted."""
+    actions = playbook.get("actions") or {}
+    order = list(playbook.get("priorities") or list(actions.keys()))
+    checkpoints = case_doc.get("checkpoints") if isinstance(case_doc, dict) else None
+    if not isinstance(checkpoints, dict):
+        checkpoints = {}
+    active = None if active_checkpoint_key is None else str(active_checkpoint_key)
+    seen: set[str] = set()
+    found: list[dict[str, Any]] = []
+    for probe_id in order:
+        rows = actions.get(probe_id) or []
+        if isinstance(rows, dict):
+            rows = [rows]
+        if not isinstance(rows, list):
+            continue
+        for act in rows:
+            if not isinstance(act, dict):
+                continue
+            key = str(act.get("checkpoint_key") or "").strip()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            if act.get("opportunistic_extract") is False and key != active:
+                continue
+            if str(checkpoints.get(key) or "") != "":
+                continue
+            item: dict[str, Any] = {
+                "checkpoint_key": key,
+                "allowed_values": act.get("allowed_values"),
+                "checkpoint_prompt": str(act.get("checkpoint_prompt") or ""),
+            }
+            voice = act.get("voice") if isinstance(act.get("voice"), dict) else {}
+            hint = voice.get("extractor_hint")
+            if hint:
+                item["extractor_hint"] = str(hint)
+            found.append(item)
+    return found
+
+
+def render_voice_directive(
+    action: dict[str, Any],
+    case_doc: dict[str, Any],
+    playbook: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Magpie speaking metadata. Absent ``voice`` leaves the route dict unchanged."""
+    if "voice" not in action or action.get("voice") is None:
+        return None
+    raw = action["voice"]
+    if not isinstance(raw, dict):
+        raise ValueError("voice must be a mapping")
+
+    def require_text(value: Any, field: str, default: str) -> str:
+        chosen = default if field not in raw else value
+        if not isinstance(chosen, str) or not chosen.strip():
+            raise ValueError(f"invalid {field}")
+        return chosen.strip()
+
+    language_code = require_text(raw.get("language_code"), "language_code", "en-US")
+    voice_name = require_text(raw.get("voice_name"), "voice_name", "Magpie-Multilingual.EN-US.Aria.Neutral")
+    sample_rate_hz = raw.get("sample_rate_hz", 22050)
+    if isinstance(sample_rate_hz, bool) or not isinstance(sample_rate_hz, int) or sample_rate_hz not in MAGPIE_PCM_SAMPLE_RATES:
+        raise ValueError(f"invalid sample_rate_hz: {sample_rate_hz}")
+    boost_score = raw.get("boost_score", 20.0)
+    if isinstance(boost_score, bool) or not isinstance(boost_score, (int, float)):
+        raise ValueError(f"invalid boost_score: {boost_score}")
+    boost_score = float(boost_score)
+    if not 0.0 <= boost_score <= 100.0:
+        raise ValueError(f"invalid boost_score: {boost_score}")
+
+    def render_text(text: Any) -> str:
+        source = "" if text is None else str(text)
+        if _VOICE_BRACKET.search(source):
+            raise ValueError("voice bracket tag")
+
+        def replace(match: re.Match[str]) -> str:
+            token = match.group(1).strip()
+            if token not in SAFE_VOICE_FIELDS:
+                raise ValueError(f"Unsupported voice placeholder: {token}")
+            return str((case_doc or {}).get(token) or "")
+
+        rendered = _VOICE_TOKEN.sub(replace, source)
+        if "{{" in rendered or "}}" in rendered:
+            raise ValueError(f"Unsupported voice placeholder: {rendered}")
+        rendered = re.sub(r" {2,}", " ", rendered).strip()
+        if _VOICE_BRACKET.search(rendered):
+            raise ValueError("voice bracket tag")
+        if len(rendered) > 1800:
+            raise ValueError("voice line exceeds 1800 characters")
+        return rendered
+
+    phrases: list[str] = []
+    raw_phrases = raw.get("boost_phrases") or []
+    if not isinstance(raw_phrases, list):
+        raise ValueError("boost_phrases must be a list")
+    for item in raw_phrases:
+        spoken = render_text(item)
+        if spoken:
+            phrases.append(spoken)
+    out: dict[str, Any] = {
+        "language_code": language_code,
+        "voice_name": voice_name,
+        "sample_rate_hz": sample_rate_hz,
+        "barge_in": bool(raw.get("barge_in", True)),
+        "boost_score": boost_score,
+        "boost_phrases": phrases[:100],
+    }
+    for key in ("speaking_line", "reprompt_line", "filler_line", "emergency_speaking_line", "extractor_instructions", "extractor_hint"):
+        if key in raw:
+            out[key] = render_text(raw.get(key))
+    if "emergency_values" in raw:
+        values = raw.get("emergency_values")
+        if not isinstance(values, list) or any(not isinstance(item, str) or not item.strip() for item in values):
+            raise ValueError("emergency_values must be a list of strings")
+        out["emergency_values"] = [item.strip() for item in values]
+    active_key = action.get("checkpoint_key")
+    if active_key and isinstance(playbook, dict):
+        out["collectible_checkpoints"] = collect_open_playbook_checkpoints(
+            playbook,
+            case_doc,
+            active_checkpoint_key=str(active_key),
+        )
     return out
 
 

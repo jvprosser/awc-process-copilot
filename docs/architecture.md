@@ -251,7 +251,7 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 | `packs/claims/`, `packs/fnol/` | Claims and FNOL schema, playbook, catalog, and claims precedents |
 | `packs/underwriting/`, `packs/retirement_distributions/`, `packs/retirement_rollovers/` | The other packs on the same server |
 | `packages/entry-ops-core/` | Build, validate, route, catalog executor, pack loader |
-| `mcp_tools/entry-ops-mcp/` | The MCP server. Handler modules live under `src/iceberg_mcp_server_*/tools/` |
+| `mcp_tools/entry-ops-mcp/` | The MCP server. Pack handlers live under `packs/<id>/handlers/` |
 | `agent_bundles/{claims,underwriting,finserv}-copilot/` | Bundle prompts, `mcp.json`, and `config.json`. `tools/` is generated |
 | `scripts/build_awc_bundles.py` | Vendors `entry-ops-mcp` and the bundle's packs, then packs the tar.gz |
 | `scripts/compile_precedents.py` | Rebuilds `packs/claims/precedents/` from scrubbed JSONL |

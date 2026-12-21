@@ -4,7 +4,17 @@ from __future__ import annotations
 
 import json
 
-from iceberg_mcp_server_finserv.tools import dist_tools, sql
+import sys
+from pathlib import Path
+
+_HANDLERS = Path(__file__).resolve().parents[3] / "packs" / "retirement_distributions" / "handlers"
+sys.path.insert(0, str(_HANDLERS))
+_sql = sys.modules.get("sql")
+if _sql is not None and Path(getattr(_sql, "__file__", "")).resolve().parent != _HANDLERS:
+    for _name in ("sql", "dist_tools", "notice_tools"):
+        sys.modules.pop(_name, None)
+import dist_tools
+import sql
 
 
 def test_spine_sql_contains_request_id_and_db():

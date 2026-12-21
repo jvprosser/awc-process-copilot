@@ -14,9 +14,16 @@ def _has_assets(candidate: Path) -> bool:
     return is_pack_root(candidate) or is_legacy_claims_root(candidate)
 
 
+def _has_pack_dir(candidate: Path) -> bool:
+    packs = candidate / "packs"
+    if not packs.is_dir():
+        return False
+    return any(child.is_dir() and (child / "pack.yaml").is_file() for child in packs.iterdir())
+
+
 def _walk_repo() -> Path | None:
     for candidate in [PACKAGE_DIR, *PACKAGE_DIR.parents]:
-        if (candidate / "packs" / "claims" / "pack.yaml").is_file():
+        if _has_pack_dir(candidate):
             return candidate
         if is_legacy_claims_root(candidate):
             return candidate

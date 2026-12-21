@@ -1,0 +1,21 @@
+{
+  "pack_id": "claims",
+  "checkpoint_key": "subro_waiver_approved",
+  "bullets": [
+    {
+      "id": "pursue-1",
+      "response_value": "PURSUE",
+      "checkpoint_ids": [
+        "<id_411>",
+        "<id_412>",
+        "<id_413>"
+      ],
+      "citation_count": 3,
+      "date_start": "2026-12-17T18:00:00Z",
+      "date_end": "2026-12-17T18:10:00Z",
+      "roles": [
+        "adjuster"
+      ]
+    }
+  ]
+}

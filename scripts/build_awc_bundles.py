@@ -22,6 +22,20 @@ BUNDLES = {
 }
 TOOLS = ("entry-ops-mcp",)
 STALE_TOOLS = ("named-catalog-mcp", "entry-runtime-mcp")
+EGRESS_HOSTS = (
+    "c003-goes02-cle-t-390520.goes02-cle.demos.cloudera-labs.com",
+    "releases.astral.sh",
+    "github.com",
+    "pypi.org",
+    "files.pythonhosted.org",
+)
+TRINO_CONFIG_KEYS = ("trino_port", "trino_http_scheme", "trino_user")
+TRINO_ENV = {
+    "TRINO_PORT": "${user_config.trino_port}",
+    "TRINO_HTTP_SCHEME": "${user_config.trino_http_scheme}",
+    "TRINO_USER": "${user_config.trino_user}",
+    "OPENSSL_CONF": "${__dirname}/openssl.cnf",
+}
 SKIP = {"tests", "__pycache__", ".pytest_cache", ".venv"}
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 
@@ -104,6 +118,40 @@ def _audit_archive(archive: Path) -> None:
                     raise SystemExit(f"{archive.name} has an unsafe link {member.name} -> {link}")
 
 
+def _require_connection_config(bundle: Path) -> None:
+    """Operational bundles must match the claims Trino connection settings."""
+    config = json.loads((bundle / "config.json").read_text(encoding="utf-8"))
+    hosts = {rule.get("host") for rule in config.get("egressRules", [])}
+    missing_hosts = [host for host in EGRESS_HOSTS if host not in hosts]
+    user_config = config.get("user_config", {})
+    missing_keys = [key for key in TRINO_CONFIG_KEYS if key not in user_config]
+    mcp = json.loads((bundle / "mcp.json").read_text(encoding="utf-8"))
+    forwarded = mcp.get("mcpServers", {}).get("entry-ops-mcp", {}).get("user_config", {})
+    missing_forward = [
+        key
+        for key in TRINO_CONFIG_KEYS
+        if forwarded.get(key) != f"${{user_config.{key}}}"
+    ]
+    manifest_path = bundle / "tools" / "entry-ops-mcp" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    env = manifest["server"]["mcp_config"]["env"]
+    missing_env = [key for key, value in TRINO_ENV.items() if env.get(key) != value]
+    openssl = bundle / "tools" / "entry-ops-mcp" / "openssl.cnf"
+    problems = []
+    if missing_hosts:
+        problems.append(f"egress missing {', '.join(missing_hosts)}")
+    if missing_keys:
+        problems.append(f"user_config missing {', '.join(missing_keys)}")
+    if missing_forward:
+        problems.append(f"mcp.json missing {', '.join(missing_forward)}")
+    if missing_env:
+        problems.append(f"manifest env missing {', '.join(missing_env)}")
+    if not openssl.is_file():
+        problems.append("openssl.cnf missing")
+    if problems:
+        raise SystemExit(f"{bundle.name}: " + "; ".join(problems))
+
+
 def _pack(bundle: Path) -> None:
     archive = bundle.parent / f"{bundle.name}.tar.gz"
     if archive.exists():
@@ -130,6 +178,7 @@ def _build_operational(bundle_name: str, pack_ids: tuple[str, ...]) -> None:
     for tool in TOOLS:
         tool_dir = _copy_tool(bundle, tool)
         _copy_packs(tool_dir, pack_ids)
+    _require_connection_config(bundle)
     _pack(bundle)
     print(f"built {bundle_name}: {', '.join(pack_ids)}")
 

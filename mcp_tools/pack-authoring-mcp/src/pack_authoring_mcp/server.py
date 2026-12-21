@@ -189,7 +189,7 @@ def create_pack_pull_request(
 
 
 def _registry() -> dict[str, Any]:
-    bundled = Path(__file__).resolve().parents[1] / "baseline" / "bundle_registry.json"
+    bundled = Path(__file__).resolve().parents[2] / "baseline" / "bundle_registry.json"
     if bundled.is_file():
         return json.loads(bundled.read_text(encoding="utf-8"))
     repo = None

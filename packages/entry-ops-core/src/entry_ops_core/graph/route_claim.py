@@ -34,6 +34,7 @@ _LANE_KEYS = (
     "allowed_tools",
     "terminal",
     "routing_summary",
+    "matched_cel",
     "checkpoint_key",
     "checkpoint_prompt",
     "allowed_values",
@@ -200,6 +201,10 @@ def _validate_parallel_playbook(playbook: dict[str, Any]) -> None:
         playbook.get("exception_probes"), list
     ):
         raise ValueError("exception_probes must be a list")
+    if "terminal_probes" in playbook and not isinstance(
+        playbook.get("terminal_probes"), list
+    ):
+        raise ValueError("terminal_probes must be a list")
     owners: dict[str, str] = {}
 
     def claim(probe_id: str, owner: str) -> None:
@@ -207,11 +212,13 @@ def _validate_parallel_playbook(playbook: dict[str, Any]) -> None:
             raise ValueError(f"probe {probe_id} is not in probes")
         if probe_id in owners:
             raise ValueError(
-                f"probe {probe_id} is in more than one of exception_probes, "
-                "blocking_priorities, or lanes"
+                f"probe {probe_id} is in more than one of terminal_probes, "
+                "exception_probes, blocking_priorities, or lanes"
             )
         owners[probe_id] = owner
 
+    for probe_id in playbook.get("terminal_probes") or []:
+        claim(str(probe_id), "terminal_probes")
     for probe_id in playbook.get("exception_probes") or []:
         claim(str(probe_id), "exception_probes")
     for probe_id in playbook.get("blocking_priorities") or []:
@@ -236,7 +243,8 @@ def _route_parallel(
     playbook: dict[str, Any],
     field_types: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Exceptions, then blocking stops, then one first-match per lane."""
+    """Terminal stops, then exceptions, then blocking stops, then one first-match per lane."""
+    terminal_ids = [str(probe_id) for probe_id in (playbook.get("terminal_probes") or [])]
     exception_ids = [str(probe_id) for probe_id in (playbook.get("exception_probes") or [])]
     blocking = [str(probe_id) for probe_id in (playbook.get("blocking_priorities") or [])]
     lanes = playbook.get("lanes") or {}
@@ -246,6 +254,21 @@ def _route_parallel(
     version = _playbook_version(playbook)
 
     trace: list[dict[str, Any]] = []
+    if terminal_ids:
+        blocked = _first_blocking(
+            case,
+            claim_id,
+            playbook,
+            terminal_ids,
+            trace,
+            remaining=[],
+            version=version,
+            field_types=field_types,
+        )
+        if blocked is not None:
+            return blocked
+        trace = []
+
     found: list[dict[str, Any]] = []
     for probe_id in exception_ids:
         action, entry, probe_cfg = _eval_probe(case, playbook, probe_id, field_types)
@@ -745,8 +768,10 @@ def _decision(
     reason_code = _optional_str(action, "reason_code")
     if reason_code:
         decision["reason_code"] = reason_code
-    if assigned and assigned.get("cel"):
-        decision["matched_cel"] = assigned["cel"]
+    if assigned:
+        decision["probe_id"] = assigned["probe_id"]
+        if assigned.get("cel"):
+            decision["matched_cel"] = assigned["cel"]
     decision["routing_summary"] = format_routing_summary(decision)
     voxtral = render_voxtral_directive(action, case or {})
     if voxtral is not None:

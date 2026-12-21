@@ -51,6 +51,8 @@
     "has_survey_on_file": { "type": "boolean" },
     "has_recent_cat_run": { "type": "boolean" },
     "wiring_updated": { "type": "boolean" },
-    "has_sprinklers": { "type": "boolean" }
+    "has_sprinklers": { "type": "boolean" },
+    "submission_status_code": { "type": "string" },
+    "has_decline": { "type": "boolean" }
   }
 }

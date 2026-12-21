@@ -14,7 +14,12 @@ from entry_ops_mcp.intake import (
     record_checkpoint_and_route,
 )
 from entry_ops_mcp.stub_store import get_checkpoint, record_checkpoint, reset_stub_state
-from iceberg_mcp_server_claims.tools.claim_tools import get_claim_routing_signals
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packs" / "claims" / "handlers"))
+from claim_tools import get_claim_routing_signals
 from entry_ops_mcp.trino_db import connect
 from entry_ops_mcp.audit_writer import record_audit_event
 from named_catalog_mcp.server import run_named_query, run_named_write
@@ -153,6 +158,12 @@ def test_underwriting_9104_opens_both_lanes():
         "P20_HIGH_TIV_REQUIRES_RISK_ENGINEERING",
         "P30_HIGH_VALUE_OR_NON_STANDARD_CONSTRUCTION",
     ]
+    assert result["active_lanes"][0]["matched_cel"] == (
+        "total_insured_value > 5000000 && (has_survey_on_file == false || survey_age_months > 24)"
+    )
+    assert result["active_lanes"][1]["matched_cel"] == (
+        'total_insured_value > 10000000 || (construction_type == "FRAME" && total_insured_value > 2500000) || (year_built > 0 && year_built < 1975 && wiring_updated == false)'
+    )
 
 
 def test_queues_use_party_fixtures_and_miss_unknown_parties():

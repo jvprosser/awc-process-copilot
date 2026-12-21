@@ -33,6 +33,32 @@ def _route_case(monkeypatch, case_id: str, signals: dict | None = None):
     return report, decision
 
 
+def test_already_declined_status_stops_before_class_knockout(monkeypatch):
+    signals = _payload("get_submission_routing_signals", "9100")
+    signals["signals"]["submission_status_code"] = "DECLINED"
+    _, decision = _route_case(monkeypatch, "9100", signals=signals)
+    assert decision["next_step"] == "SubmissionAlreadyDeclined"
+    assert decision["coworker"] == "Underwriting Intake Specialist"
+    assert decision["write"] is None
+    assert decision["letter_on_request"] is True
+    assert decision["terminal"] is True
+    assert decision["blocking_route"]["next_step"] == "SubmissionAlreadyDeclined"
+    assert decision["checks"][-1]["probe_id"] == "R0.2"
+
+
+def test_existing_decline_row_stops_even_when_status_open(monkeypatch):
+    signals = _payload("get_submission_routing_signals", "9100")
+    signals["signals"]["has_decline"] = True
+    signals["signals"]["ocr_document_present"] = True
+    signals["signals"]["min_ocr_confidence"] = 0.5
+    _, decision = _route_case(monkeypatch, "9100", signals=signals)
+    assert decision["next_step"] == "SubmissionAlreadyDeclined"
+    assert decision["coworker"] == "Underwriting Intake Specialist"
+    assert decision["write"] is None
+    assert decision["letter_on_request"] is True
+    assert decision["checks"][-1]["probe_id"] == "R0.2"
+
+
 def test_submission_9100_class_knockout(monkeypatch):
     _, decision = _route_case(monkeypatch, "9100")
     assert decision["next_step"] == "DECLINE_UNINSURABLE_CLASS"
@@ -41,6 +67,10 @@ def test_submission_9100_class_knockout(monkeypatch):
     assert decision["reason_code"] == "OUT_OF_APPETITE"
     assert decision["letter_on_request"] is True
     assert decision["playbook_version"] == "2.10.0"
+    assert decision["probe_id"] == "P00_PROHIBITED_CLASS_CODE"
+    assert decision["matched_cel"] == (
+        '["325120", "325920", "713210", "424710"].exists(c, c == naics_code)'
+    )
     assert decision["checks"][-1]["probe_id"] == "P00_PROHIBITED_CLASS_CODE"
 
 
@@ -392,6 +422,10 @@ def test_high_tiv_without_survey_opens_both_lanes(monkeypatch):
     assert [lane["probe_id"] for lane in decision["active_lanes"]] == [
         "P20_HIGH_TIV_REQUIRES_RISK_ENGINEERING",
         "P30_HIGH_VALUE_OR_NON_STANDARD_CONSTRUCTION",
+    ]
+    assert [lane["matched_cel"] for lane in decision["active_lanes"]] == [
+        "total_insured_value > 5000000 && (has_survey_on_file == false || survey_age_months > 24)",
+        'total_insured_value > 10000000 || (construction_type == "FRAME" && total_insured_value > 2500000) || (year_built > 0 && year_built < 1975 && wiring_updated == false)',
     ]
     assert decision["next_step"] == "ORDER_RISK_ENGINEERING_SURVEY"
     assert decision["coworker"] == "Risk Engineering Specialist"

@@ -30,7 +30,7 @@ _BUILTINS = {
     "duration", "int", "uint", "double", "string", "bool", "type", "dyn",
     "case_exists", "triangle", "fnol_exists", "claim_exists", "has_policy",
     "has_vehicle", "subro_decision_has_notes", "eval_date", "claim_id", "case_id",
-    "entry_id",
+    "entry_id", "net_recoverable_amount",
 }
 _NON_NUMERIC = {"string", "enum", "boolean", "date"}
 _CAST = re.compile(r"CAST\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s+AS\s+(DOUBLE|BIGINT|INTEGER|REAL)\s*\)", re.I)
@@ -376,7 +376,10 @@ def _cel(
             continue
         bindings = set(_MACRO.findall(cel))
         bare = re.sub(r"'[^']*'|\"[^\"]*\"", " ", cel)
-        for name in re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", bare):
+        for match in re.finditer(r"\b[A-Za-z_][A-Za-z0-9_]*\b", bare):
+            name = match.group(0)
+            if match.start() > 0 and bare[match.start() - 1] == ".":
+                continue
             if name in known or name in bindings:
                 continue
             _err(errors, "R-CEL-01", f"{probe_id} uses unknown field {name}")

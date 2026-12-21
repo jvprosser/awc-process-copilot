@@ -39,6 +39,7 @@ graph:
     - loss_run_review_detail
     - large_loss_review_detail
     - tenant_roster_review_detail
+    - submission_status_code
   booleans:
     - is_in_flood_plain
     - has_open_loss_past_36m
@@ -63,6 +64,7 @@ graph:
     - large_loss_needs_review
     - tenant_roster_present
     - tenant_roster_needs_review
+    - has_decline
 intake:
   spine_label: get_submission_spine
   signals_label: get_submission_routing_signals

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import json
 
-from iceberg_mcp_server_claims.tools import deny_claim
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packs" / "claims" / "handlers"))
+import deny_claim
 
 
 def test_update_claim_denied_sql():
