@@ -1,6 +1,11 @@
-All 9 blockers and the remaining `Wait` notes are resolved below—with zero open decisions left. I also kept the `build_pack_case` positional signature intact, moved FNOL `signals`/`spine` fallbacks out of `celpy` into a tiny domain-agnostic `graph.source_fallbacks` step, and locked `claims` `coverage_type_codes`, `insurable_object_id`, all 7 ID-to-flag fallbacks, and `fnol`/`fnol_voice` case-doc contracts.
+All three remaining blockers and the `_checkpoints()` gap are locked in below (with zero other design changes). **Gate 0 still stands:** commit or `git stash -u` the 284 dirty paths on `main` (`18c6fcf`) and cut a clean `cutover/generic-only-core` branch before handing this off for edits.
 
-**Do not hand this to Grok for editing until Gate 0 is done:** commit or stash the 284 dirty paths on `main` (`18c6fcf`) first (using `git commit` for a WIP snapshot or `git stash -u` so untracked `packs/claims/handlers/` is captured), then cut a clean `cutover/generic-only-core` branch.
+**What changed in this revision**
+
+* **Blocker 1 (`_BUILTINS`):** Keeps all CEL language names, literals, macros, and built-in functions (`true`, `false`, `null`, `size`, `exists`, `in`, `double`, `string`, `timestamp`, etc.) and removes **only** the 7 pack-specific runtime names (`triangle`, `fnol_exists`, `claim_exists`, `has_policy`, `has_vehicle`, `subro_decision_has_notes`, `net_recoverable_amount`).
+* **Blocker 2 (FNOL `coverage_type_codes` + `test_entry_contract.py`):** Declares `coverage_type_code` and `coverage_type_codes` (`default: []`) on both `packs/fnol/` and `packs/fnol_voice/`, adds the `coverage_type_codes` `derived_cel` step so `case["coverage_type_codes"]` is always materialized (`[]` when absent, preserving `test_fnol_builder_and_validation`), and adds `test_entry_contract.py` to Workstream 4.
+* **Blocker 3 (`fnol_voice` `loss_cause_code`):** Adds `exclude_keys: [loss_cause_code]` to `packs/fnol_voice/pack.yaml` so `"loss_cause_code" not in case` stays true on stub `89` and `test_voice_fields_unwrap_and_coerce`, while `flatten_case` continues lifting `signals["loss_cause_code"]` onto the CEL root for `F_INTAKE_LOSS_CAUSE`.
+* **Smaller lock gap (`_checkpoints`):** Explicitly writes `case["checkpoints"] = _checkpoints(signals)` (dropping `response_notes`) inside `build_pack_case` and puts `"checkpoints"` in `skip_leftovers` so leftover merge cannot overwrite it with raw signal data.
 
 ---
 
@@ -8,7 +13,7 @@ All 9 blockers and the remaining `Wait` notes are resolved below—with zero ope
 
 #### Precondition — Gate 0 (Hard Stop)
 
-1. Confirm `git branch --show-current` is `cutover/generic-only-core` and `git status --short` is empty (all 284 prior dirty paths on `main` committed/stashed first, including `packs/claims/handlers/`, `has_decline`, `submission_status_code`, underwriting updates, and `net_recoverable_amount` in `validate.py`). **Stop without editing if `git status` is dirty.**
+1. Confirm `git branch --show-current` is `cutover/generic-only-core` and `git status --short` is empty (all 284 prior dirty paths on `main` committed or stashed with `git stash -u` first, preserving `packs/claims/handlers/`, `has_decline`, `submission_status_code`, underwriting updates, and `net_recoverable_amount` in `validate.py`). **Stop without editing if `git status` is dirty.**
 2. Record fresh **before** pytest counts from each package directory before making edits.
 
 #### Goal & Scope
@@ -108,28 +113,29 @@ All missing/`None`/`""` defaults are preserved via explicit ontology `default` +
 
 * Delete `build_claim_case` and `build_fnol_case`.
 * **Preserve `build_pack_case` positional signature order** (do NOT invert `case_id` and `pack`):
-`build_pack_case(case_id, *, pack=None, spine=None, signals=None, field_specs=None)` *(verify exact keyword/positional default against disk so existing `build_pack_case(case_id, pack=pack, ...)` calls keep working without churn)*.
+`build_pack_case(case_id, *, pack=None, spine=None, signals=None, field_specs=None)`.
 * Execute `build_pack_case` in this exact order:
 1. Capture `explicit_case_exists` from the raw outer `spine` envelope **before** `normalize_spine_payload` unwraps `spine` (default `True` when absent/non-bool).
 
 
-2. Normalize `spine` and `signals` via `normalize_spine_payload` / `normalize_signals_payload` (excluding `response_notes` from `checkpoints`).
+2. Normalize `spine` and `signals` via `normalize_spine_payload` / `normalize_signals_payload`.
 3. Build base dict:
 * `"claim_id": str(case_id)` (preserved alias)
 * `"case_id": str(case_id)`
 * `pack.case_id_param: str(case_id)` (no-op if `"claim_id"`)
-* For each alias in `pack.graph.get("id_aliases") or []`: `case[alias] = str(case_id)` (writes `entry_id` and `fnol_id` on `fnol` and `fnol_voice` even when `case_id_param` is `claim_id`!).
+* For each alias in `pack.graph.get("id_aliases") or []`: `case[alias] = str(case_id)` (writes `entry_id` and `fnol_id` on `fnol` and `fnol_voice` even when `case_id_param` is `claim_id`).
 * `"case_exists": explicit_case_exists`
 * `"case_class": str(pack.graph.get("case_class") or "Case")`
+* `"checkpoints": _checkpoints(signals)` (reusing the existing helper on normalized `signals` so `response_notes` is always stripped and only `{checkpoint_key: response_value}` is stored)
 
 
-4. Initialize `exclude_keys = set(pack.graph.get("exclude_keys") or [])` and `skip_leftovers: set[str] = set()`.
-* Copy `graph.literals` from `merged` (skipping keys in `exclude_keys`).
+4. Initialize `exclude_keys = set(pack.graph.get("exclude_keys") or [])` and `skip_leftovers: set[str] = {"checkpoints"}`.
+* Copy `graph.literals` from `merged` (skipping keys in `exclude_keys` and `"checkpoints"`).
 * Copy `graph.booleans` (coercing non-null values via `coerce_optional_bool`; missing/`None`/`""` → `False`).
 * For each `k` in `graph.optional_booleans`: if `k in merged` and `merged[k] is not None` and `merged[k] != ""`: set `case[k] = coerce_optional_bool(merged[k])`; else omit `k` and add `k` to `skip_leftovers`.
 
 
-5. **Evaluate `graph.source_fallbacks` in declared order** over raw normalized `(spine, signals)` (pure Python—avoids `celpy` missing-`signals` and `IntType != None` errors!). Each entry is `{"name": <str>, "from": [<"signals.<k>" | "spine.<k>", ...>], "coerce": "id_str" | "optional_bool"}`:
+5. **Evaluate `graph.source_fallbacks` in declared order** over raw normalized `(spine, signals)` (pure Python—avoids `celpy` missing-`signals` and `IntType != None` errors). Each entry is `{"name": <str>, "from": [<"signals.<k>" | "spine.<k>", ...>], "coerce": "id_str" | "optional_bool"}`:
 * Skip if `name` is already on `case` with value not `None` and not `""`.
 * Walk `from` paths in order, picking the first value that is present, not `None`, and not `""`.
 * If `coerce == "id_str"`: set `case[name] = str(val).strip()` if found, else `""`. Add `name` to `skip_leftovers`.
@@ -138,7 +144,7 @@ All missing/`None`/`""` defaults are preserved via explicit ontology `default` +
 
 6. Attach `case["spine"] = spine`, `case["signals"] = signals`, then:
 `case.update({k: v for k, v in merged.items() if k not in case and k not in skip_leftovers and k not in exclude_keys})`
-*(Inner columns cannot overwrite `case_exists: False`, omitted optional booleans are not re-added as `None`, and `exclude_keys` like `loss_cause_code` never leak onto plain FNOL root `case`—they remain inside `case["spine"]`.)*
+*(Inner columns cannot overwrite `case_exists: False` or sanitized `checkpoints`, omitted optional booleans are not re-added as `None`, and `exclude_keys` such as `loss_cause_code` never leak onto root `case`—they remain inside `case["spine"]`/`case["signals"]`.)*
 7. **Boolean coercion-on-write for present case keys:** For every key `k` currently in `case` where `(field_specs or {}).get(k, {}).get("kind") == "boolean"`:
 * If `case[k] is None` or `case[k] == ""`: if `nullable`, `del case[k]`; elif `has_default`, set `bool(spec["default"])`.
 * Else set `case[k] = coerce_optional_bool(case[k])`. *(Guarantees `case["fnol_intake_complete"] is True` after `"yes"` and `case["policy_covers_vehicle"] is False` after `"false"`, while leaving absent non-`graph.booleans` keys omitted on `case`.)*
@@ -147,7 +153,7 @@ All missing/`None`/`""` defaults are preserved via explicit ontology `default` +
 8. Build `flat = flatten_case(case, field_specs=field_specs)`.
 9. **Evaluate `graph.derived_cel` in declared list order** (`{"name": <str>, "cel": <expr>, "when_missing": <bool, default False>, "skip_if_null": <bool, default False>}`):
 * If `when_missing` and `name in flat` and `flat[name] is not None` and `flat[name] != ""`: keep existing value (preserves explicit `False`, `0`, `0.0`).
-* Else evaluate `val = eval_cel_value(entry["cel"], flat, field_specs=None)` (never references `signals.*`, never uses `!= null`!).
+* Else evaluate `val = eval_cel_value(entry["cel"], flat, field_specs=None)` (never references `signals.*`, never uses `!= null`).
 * If `skip_if_null` and `val is None`: leave `name` unset on both `case` and `flat`.
 * Else write `case[name] = val` and `flat[name] = val`.
 
@@ -168,9 +174,9 @@ All missing/`None`/`""` defaults are preserved via explicit ontology `default` +
 * `entry.py`: dispatch strictly through `build_pack_case` for every pack (remove `triangle` and `fnol` builder branches).
 * `validate_claim_graph(case, claim_id, *, pack=None)`:
 * Remove all hardcoded `triangle` and `fnol` branches.
-* Resolve `active_pack = pack if pack is not None else current_pack()` (still purely declarative `graph.invariants` / `graph.id_aliases`—zero hardcoded claims/FNOL names!).
-* **Mandatory explicit pack callers:** `validate_entry_graph`, `simulate.py`, and `validate.py` `_unhit` **MUST** pass `pack=<loaded_pack>` explicitly so draft/staged packs never depend on `PACK_ROOT`.
-* Evaluate `active_pack.graph.get("invariants")` (default when omitted: `[{"id": "case_exists", "cel": "case_exists == true", "message": "Case record does not exist."}]`) using `eval_cel(inv["cel"], case, field_specs=None)` (case is already flattened/built).
+* Resolve `active_pack = pack if pack is not None else current_pack()` (purely declarative `graph.invariants` / `graph.id_aliases`—zero hardcoded claims/FNOL names).
+* **Mandatory explicit pack callers:** `validate_entry_graph`, `simulate.py`, and `validate.py` `_unhit` **must** pass `pack=<loaded_pack>` explicitly so draft/staged packs never depend on `PACK_ROOT`.
+* Evaluate `active_pack.graph.get("invariants")` (default when omitted: `[{"id": "case_exists", "cel": "case_exists == true", "message": "Case record does not exist."}]`) using `eval_cel(inv["cel"], case, field_specs=None)`.
 * Return keys: `claim_id`, `passed`, `checks` (exact invariant `id`s), plus every alias in `active_pack.graph.get("id_aliases") or []` set to `str(claim_id)`.
 * `validate_entry_graph` continues adding `pack_id`, `entry_id`, `valid`.
 
@@ -180,21 +186,21 @@ All missing/`None`/`""` defaults are preserved via explicit ontology `default` +
 
 #### Workstream 2: Exact Per-Pack Field Maps, Derivations & Stub Parity (All 6 Packs)
 
-Every single one of the 96 legacy keys from the Step 0 dump is accounted for below (Mode 2: `sql_generation.enabled: false`). Resolve every ontology path from `pack.yaml` `ontology:`.
+All 96 legacy keys from the Step 0 dump are accounted for below (Mode 2: `sql_generation.enabled: false`). Resolve every ontology path from `pack.yaml` `ontology:`.
 
 ##### 1. `packs/claims/` (`ontology/claims.json`, `case_id_param: claim_id`, `graph.builder: generic`, `case_class: AutoClaim`)
 
 * **Lists (`default: []`, `nullable: false`):** `coverage_type_codes`, `insured_operators`, `offers`, `roles`, `injury_ids`, `payment_ids`, `recovery_ids`
 * **Strings (`default: ""`, `nullable: false`):** `docket_number`, `filed_date`, `closed_date`, `served_date`, `litigation_status_code`, `incident_report_number`, `fault_basis_code`, `loss_date`, `effective_date`, `expiration_date`, `cancellation_date`, `policy_status_code`, `defense_counsel_party_id`, `plaintiff_counsel_party_id`, `coverage_type_code`, `policy_id`, `insurable_object_id`, `police_report_id`, `subrogation_case_id`, `litigation_case_id`, `fraud_outcome_code`
 * **Numerics (`default: 0.0`, `nullable: false`):** `paid_loss_amount`, `deductible_amount`, `adverse_fault_percent`; **`net_recoverable_amount`** (`"currency"`, `"nullable": true`, **NO `default`**)
-* **Booleans (`default: false`, `nullable: false`):** `claim_exists`, `fnol_exists`, `has_policy`, `has_vehicle`, `triangle`, `has_police_report`, `has_fault_determination`, `has_injury`, `has_subrogation_case`, `has_recovery`, `has_collect_incident_sms`, `has_litigation_case`, `has_incident_report_number`, `has_adjuster`, `has_extended_offer`, `has_accepted_offer`, `has_unresolved_offer`, `has_offer`, `has_loss_payment`, `has_siu_suspected`, `subro_decision_has_notes`, `litigation_indicator`, `subrogation_indicator`, `fraudulent_claim_indicator`, `total_loss_indicator` *(audit every boolean in `packs/claims/playbook/playbook.yaml` CEL so none are missed!)*
+* **Booleans (`default: false`, `nullable: false`):** `claim_exists`, `fnol_exists`, `has_policy`, `has_vehicle`, `triangle`, `has_police_report`, `has_fault_determination`, `has_injury`, `has_subrogation_case`, `has_recovery`, `has_collect_incident_sms`, `has_litigation_case`, `has_incident_report_number`, `has_adjuster`, `has_extended_offer`, `has_accepted_offer`, `has_unresolved_offer`, `has_offer`, `has_loss_payment`, `has_siu_suspected`, `subro_decision_has_notes`, `litigation_indicator`, `subrogation_indicator`, `fraudulent_claim_indicator`, `total_loss_indicator` *(audit every boolean in `packs/claims/playbook/playbook.yaml` CEL so none are missed)*
 * **Optional boolean (`"boolean"`, `"nullable": true`, NO `default`, listed in `graph.optional_booleans`):** `policy_covers_vehicle`
 * **`graph.derived_cel` (exact order — zero `signals.*`, zero `!= null`):**
 1. `claim_exists`: `"case_exists"`
 2. `fnol_exists`: `"false"`
 3. `has_policy`: `"policy_id != ''"`
 4. `has_vehicle`: `"insurable_object_id != ''"`
-5. `policy_covers_vehicle` (`when_missing: true`): `"has_policy && has_vehicle"` *(uses `insurable_object_id`, NOT `vehicle_id`!)*
+5. `policy_covers_vehicle` (`when_missing: true`): `"has_policy && has_vehicle"` *(uses `insurable_object_id`, NOT `vehicle_id`)*
 6. `triangle`: `"has_policy && has_vehicle && policy_covers_vehicle"`
 7. `coverage_type_codes`: `"(coverage_type_code != '' && !(coverage_type_code in coverage_type_codes)) ? ([coverage_type_code] + coverage_type_codes) : coverage_type_codes"`
 8. `has_police_report`: `"has_police_report || police_report_id != ''"`
@@ -204,7 +210,7 @@ Every single one of the 96 legacy keys from the Step 0 dump is accounted for bel
 12. `has_subrogation_case`: `"has_subrogation_case || subrogation_case_id != ''"`
 13. `has_litigation_case`: `"has_litigation_case || litigation_case_id != ''"`
 14. `has_incident_report_number`: `"has_incident_report_number || incident_report_number != ''"`
-15. `has_adjuster`: `"roles.exists(r, 'role_type_code' in r && string(r.role_type_code).matches('(?i)^ADJUSTER$'))"` *(locked strictly to `roles`, matching `build_claim_case`; partial `route_claim` dicts passing `has_adjuster: true` directly do not run `derived_cel` and continue working untouched)*
+15. `has_adjuster`: `"roles.exists(r, 'role_type_code' in r && string(r.role_type_code).matches('(?i)^ADJUSTER$'))"` *(locked strictly to `roles`, matching `build_claim_case`)*
 16. `has_extended_offer`: `"(offers.size() > 0) ? offers.exists(o, 'offer_status_code' in o && string(o.offer_status_code) == 'EXTENDED') : has_unresolved_offer"`
 17. `has_accepted_offer`: `"(offers.size() > 0) ? offers.exists(o, 'offer_status_code' in o && string(o.offer_status_code) == 'ACCEPTED') : (has_unresolved_offer ? false : has_accepted_offer)"`
 18. `fraud_outcome_code`: `"(fraud_outcome_code == '' && has_siu_suspected) ? 'SUSPECTED' : fraud_outcome_code"`
@@ -213,16 +219,15 @@ Every single one of the 96 legacy keys from the Step 0 dump is accounted for bel
 
 
 * **`graph.invariants`:** `claim_exists` (`claim_exists == true`), `has_policy` (`has_policy == true`), `has_vehicle` (`has_vehicle == true`), `triangle` (`triangle == true`).
-* **Handlers & Stub parity:** Keep `insured_operators` normalization and date stringification in `packs/claims/handlers/`. Verify `stub_fixtures/claims/{401,402}` have native boolean operator indicators, omit `net_recoverable_amount` from `401` (so `derived_cel` computes `425.0`), and keep `intake._merge_stub_checkpoints` setting `subro_decision_has_notes`.
-
-
+* **Handlers & Stub parity:** Keep `insured_operators` normalization, non-dict `roles` filtering, and date stringification in `packs/claims/handlers/`. Verify `stub_fixtures/claims/{401,402}` have native boolean operator indicators, omit `net_recoverable_amount` from `401` (so `derived_cel` computes `425.0`), and keep `intake._merge_stub_checkpoints` setting `subro_decision_has_notes`.
 
 ##### 2. `packs/fnol/` (`ontology/fnol.json` — separate inode, `case_id_param: fnol_id`, `graph.builder: generic`, `case_class: FnolNotice`, `graph.id_aliases: [entry_id, fnol_id]`, `graph.exclude_keys: [loss_cause_code, vehicle_label, fnol_intake_complete]`)
 
 * **Keep `get_fnol_spine` as SQL** (`catalog/sql/get_fnol_spine.sql`).
 
 
-* **Strings (`default: ""`, `nullable: false`):** `triage_status_code`, `policy_status_code`, `effective_date`, `loss_date`, `expiration_date`, `cancellation_date`, `intake_purpose_code`, `fnol_number`, `policy_id`, `insurable_object_id`, `converted_claim_id`
+* **Lists (`default: []`, `nullable: false`):** `coverage_type_codes`
+* **Strings (`default: ""`, `nullable: false`):** `triage_status_code`, `policy_status_code`, `effective_date`, `loss_date`, `expiration_date`, `cancellation_date`, `intake_purpose_code`, `fnol_number`, `policy_id`, `insurable_object_id`, `converted_claim_id`, `coverage_type_code`
 * **Numerics (`default: 0.0`, `nullable: false`):** `estimated_loss_amount`, `deductible_amount`
 * **Booleans (`default: false`, `nullable: false`):** `fnol_exists`, `claim_exists`, `has_policy`, `has_vehicle`
 * **All 5 optional booleans (`"boolean"`, `"nullable": true`, NO `default`, listed in `graph.optional_booleans`):** `vehicle_listed_on_policy`, `peril_covered`, `has_injury`, `has_third_party_vehicle`, `has_unlisted_insured_operator` *(plus `policy_covers_vehicle` as `nullable: true`, no default)*
@@ -243,14 +248,21 @@ Every single one of the 96 legacy keys from the Step 0 dump is accounted for bel
 2. `claim_exists`: `"false"`
 3. `has_policy`: `"policy_id != ''"`
 4. `has_vehicle`: `"insurable_object_id != ''"`
+5. `coverage_type_codes`: `"(coverage_type_code != '' && !(coverage_type_code in coverage_type_codes)) ? ([coverage_type_code] + coverage_type_codes) : coverage_type_codes"` *(materializes `case["coverage_type_codes"] = []` when absent, preserving `test_fnol_builder_and_validation`)*
 
 
 * **`graph.invariants`:** `fnol_exists`, `has_policy`, `has_vehicle` *(emits `entry_id` and `fnol_id` via `graph.id_aliases`)*.
 
-##### 3. `packs/fnol_voice/` (`ontology/fnol.json` — separate inode, `case_id_param: claim_id`, `graph.builder: generic`, `case_class: FirstNoticeOfLoss`, `graph.id_aliases: [entry_id, fnol_id]`, **NO `exclude_keys`**)
+##### 3. `packs/fnol_voice/` (`ontology/fnol.json` — separate inode, `case_id_param: claim_id`, `graph.builder: generic`, `case_class: FirstNoticeOfLoss`, `graph.id_aliases: [entry_id, fnol_id]`, `graph.exclude_keys: [loss_cause_code]`)
 
-* Same strings, numerics (`estimated_loss_amount`/`deductible_amount` `default: 0.0` so stub `89`'s `null` stays `0.0`), 5 optional nullable booleans, `source_fallbacks`, `derived_cel`, and `invariants` as `packs/fnol/`.
-* **Voice-only ontology fields (already on `packs/fnol_voice/ontology/fnol.json`):** `vehicle_label` (`"string"`, `default: ""`, `nullable: false`), `loss_cause_code` (`"string"`, `default: ""`, `nullable: false`), `fnol_intake_complete` (`"boolean"`, `default: false`, `nullable: false`). Do **not** put these 3 in `graph.booleans`/`graph.literals` so absent keys stay off raw `case`, while present `"yes"` coerces to `True` on `case` via Step 7 and missing keys default cleanly inside `flatten_case`.
+* Same lists (`coverage_type_codes`), strings (including `coverage_type_code`), numerics (`estimated_loss_amount`/`deductible_amount` `default: 0.0` so stub `89`'s `null` stays `0.0`), 5 optional nullable booleans, `source_fallbacks`, `derived_cel` (including `coverage_type_codes`), and `invariants` as `packs/fnol/`.
+* **Voice-only ontology fields (`packs/fnol_voice/ontology/fnol.json`):** `vehicle_label` (`"string"`, `default: ""`, `nullable: false`), `loss_cause_code` (`"string"`, `default: ""`, `nullable: false`), `fnol_intake_complete` (`"boolean"`, `default: false`, `nullable: false`).
+* `loss_cause_code` is in **`graph.exclude_keys`** so `"loss_cause_code" not in case` stays `True` on stub `89` and `test_voice_fields_unwrap_and_coerce` even when spine/signals pass `loss_cause_code: ""`—while `flatten_case` continues lifting `signals["loss_cause_code"]` onto the CEL root for `F_INTAKE_LOSS_CAUSE`.
+
+
+* Do **not** put `vehicle_label` or `fnol_intake_complete` in `graph.exclude_keys`, `graph.literals`, or `graph.booleans`, so absent keys stay off raw `case`, while present `"yes"` coerces to `True` on `case` via Step 7 and missing keys default cleanly inside `flatten_case`.
+
+
 * Keep `voice_fnol.py` self-contained and verify `stub_fixtures/fnol_voice/89` (`claim_id: null` → `converted_claim_id == ""`, `estimated_loss_amount: null` → `0.0`). *(No `stub_fixtures/fnol/` exists.)*
 
 ##### 4. `packs/underwriting/` (`ontology/submissions.json`, `case_id_param: claim_id`, `graph.builder: generic`, `case_class: Submission`)
@@ -281,9 +293,9 @@ Every single one of the 96 legacy keys from the Step 0 dump is accounted for bel
 2. **Update `mcp_tools/pack-authoring-mcp/src/pack_authoring_mcp/validate.py` and `simulate.py`:**
 * Load `field_specs = load_cel_field_specs(pack_root, pack)` and pass `field_specs` into `build_pack_case` and `route_claim` in both `simulate.py` and `validate.py` `_unhit`.
 * Pass `pack=<draft_pack>` (and `pack=<base_pack>` for baseline) explicitly into `validate_claim_graph`.
-* Shrink `_BUILTINS` strictly to `{"case_exists", "eval_date", "claim_id", "case_id", "entry_id"}`.
+* **Update `_BUILTINS` cleanly (do NOT delete CEL language names):** Inspect `_BUILTINS` on disk, **preserve every CEL language literal, keyword, macro, and built-in function** (`true`, `false`, `null`, `in`, `size`, `exists`, `all`, `double`, `string`, `int`, `timestamp`, `duration`, `has`, `matches`, etc.) **plus** the 5 universal runtime identifiers (`case_exists`, `eval_date`, `claim_id`, `case_id`, `entry_id`), and remove **only** the 7 pack-specific runtime names (`triangle`, `fnol_exists`, `claim_exists`, `has_policy`, `has_vehicle`, `subro_decision_has_notes`, `net_recoverable_amount`).
 * **`R-MANIFEST-02`:** Allow only omitted or `"generic"` for `graph.builder`, and validate `graph.optional_booleans` (disjoint from `booleans`/`literals`), `graph.id_aliases`, `graph.exclude_keys`, `graph.source_fallbacks`, `graph.derived_cel`, and `graph.invariants`.
-* **`R-CEL-01`:** Derive legal identifiers strictly from the active pack's `ontology/*.json`, `pack.yaml` (`graph.literals`, `graph.booleans`, `graph.optional_booleans`, `graph.source_fallbacks`, `graph.derived_cel`), declared `checkpoints.<key>`, and the 5 universal `_BUILTINS`.
+* **`R-CEL-01`:** Derive legal identifiers strictly from the active pack's `ontology/*.json`, `pack.yaml` (`graph.literals`, `graph.booleans`, `graph.optional_booleans`, `graph.source_fallbacks`, `graph.derived_cel`), declared `checkpoints.<key>`, and `_BUILTINS` (CEL language names + the 5 universal runtime names).
 * **`R-CEL-02`:** Check numeric typing purely from `ontology/*.json` (remove legacy builtin list references) while keeping SQL `CAST(... AS DOUBLE|BIGINT|INTEGER|REAL)` strict on `sql:` reads.
 
 
@@ -302,14 +314,14 @@ Every single one of the 96 legacy keys from the Step 0 dump is accounted for bel
 #### Workstream 4: Complete Caller Updates & Verification Gate
 
 1. **Update every direct caller to pass `field_specs` (and preserve `build_pack_case` signature):**
-* `packages/entry-ops-core/tests/`: `test_route_claim.py`, `test_underwriting_pack.py`, `test_packs.py`, `test_parallel_lanes.py`, `test_voxtral_fnol_voice.py`, `test_cel_rules.py`, `test_studio_io.py`, `test_generic_sql_shapes.py`, `test_cel_ontology_typing.py` (update `test_legacy_defaults_preserved_without_field_types`).
+* `packages/entry-ops-core/tests/`: `test_route_claim.py`, `test_underwriting_pack.py`, `test_packs.py`, `test_parallel_lanes.py`, `test_voxtral_fnol_voice.py`, `test_cel_rules.py`, `test_studio_io.py`, `test_generic_sql_shapes.py`, `test_entry_contract.py`, `test_cel_ontology_typing.py` (update `test_legacy_defaults_preserved_without_field_types`).
 * Production/tool callers: `entry.py`, `build_case_graph`, `simulate.py`, `validate.py` `_unhit`.
 
 
 2. **Required unit assertions covering every blocker:**
-* **Claims:** `test_route_pd_lane` (`coverage_type_code: "COLLISION"` → `coverage_type_codes: ["COLLISION"]`); omitted `policy_covers_vehicle` with `policy_id` + `insurable_object_id` (no `vehicle_id`) → `True` and `triangle: True`; string `"false"` `policy_covers_vehicle` → `False` and `triangle: False`; `test_police_report_id_counts_as_report_on_file` (`has_police_report: False` + `police_report_id: 5301` → `True`); all remaining ID-to-flag fallbacks (`injury_ids`, `payment_ids`, `recovery_ids`, `subrogation_case_id`, `litigation_case_id`, `incident_report_number`); undeclared-in-payload `has_police_report`, `has_fault_determination`, `has_injury`, `has_subrogation_case`, `has_recovery`, `has_collect_incident_sms` default `False`; `has_adjuster` via `roles` (including `ADJUSTER`, `adjuster`, `None`, missing `role_type_code`, `"INSURED"`); `401` omitted `net_recoverable_amount` → `425.0`; `402` `eval_date` aging.
-* **FNOL & Voice:** `converted_claim_id` with `spine.claim_id: null` → `""` (never `"None"` or `"89"`), `spine.claim_id: 80088` → `"80088"`; `vehicle_listed_on_policy` fallback from `policy_covers_vehicle` and omitted when all 4 absent/`None`; all 5 optional booleans omitted and explicit `None` staying unset; `fnol_voice` `89` with `estimated_loss_amount: null` → `0.0`; `fnol_intake_complete: "yes"` → `case["fnol_intake_complete"] is True`; plain `fnol` case does **not** have root `loss_cause_code`; `fnol_voice` validation and case both include `entry_id` and `fnol_id`.
-* **Validation & Simulation:** Empty spine `case_exists: False` → `claim_exists: False` / `fnol_exists: False` with exact invariant IDs; `simulate_pack_diff` works on `claims`, `fnol_voice`, and `underwriting` without setting `PACK_ROOT`.
+* **Claims:** `test_route_pd_lane` (`coverage_type_code: "COLLISION"` → `coverage_type_codes: ["COLLISION"]`); omitted `policy_covers_vehicle` with `policy_id` + `insurable_object_id` (no `vehicle_id`) → `True` and `triangle: True`; string `"false"` `policy_covers_vehicle` → `False` and `triangle: False`; `test_police_report_id_counts_as_report_on_file` (`has_police_report: False` + `police_report_id: 5301` → `True`); all remaining ID-to-flag fallbacks (`injury_ids`, `payment_ids`, `recovery_ids`, `subrogation_case_id`, `litigation_case_id`, `incident_report_number`); undeclared-in-payload `has_police_report`, `has_fault_determination`, `has_injury`, `has_subrogation_case`, `has_recovery`, `has_collect_incident_sms` default `False`; `has_adjuster` via `roles` (including `ADJUSTER`, `adjuster`, `None`, missing `role_type_code`, `"INSURED"`); `401` omitted `net_recoverable_amount` → `425.0`; `402` `eval_date` aging; `case["checkpoints"]` strips `response_notes` even when present in raw `signals["checkpoints"]`.
+* **FNOL & Voice:** `test_fnol_builder_and_validation` (`case["coverage_type_codes"] == []` when spine omits coverage code); `converted_claim_id` with `spine.claim_id: null` → `""` (never `"None"` or `"89"`), `spine.claim_id: 80088` → `"80088"`; `vehicle_listed_on_policy` fallback from `policy_covers_vehicle` and omitted when all 4 absent/`None`; all 5 optional booleans omitted and explicit `None` staying unset; `fnol_voice` `89` with `estimated_loss_amount: null` → `0.0`; `test_voice_fields_unwrap_and_coerce` (`fnol_intake_complete: "yes"` → `case["fnol_intake_complete"] is True`, and `"loss_cause_code" not in case` even when spine/signals pass `loss_cause_code: ""`, while `flatten_case` still lifts `signals["loss_cause_code"]` for `F_INTAKE_LOSS_CAUSE`); plain `fnol` case does **not** have root `loss_cause_code`; `fnol_voice` validation and case both include `entry_id` and `fnol_id`.
+* **Validation & Simulation:** Empty spine `case_exists: False` → `claim_exists: False` / `fnol_exists: False` with exact invariant IDs; `simulate_pack_diff` works on `claims`, `fnol_voice`, and `underwriting` without setting `PACK_ROOT`; `validate_pack_draft` passes on all 6 packs (including `size(docket_number)` and `== true`/`== false` via preserved CEL language names in `_BUILTINS`).
 
 
 3. **Run all suites from their package directories and report exact before/after counts:**
@@ -317,7 +329,7 @@ Every single one of the 96 legacy keys from the Step 0 dump is accounted for bel
 * `cd mcp_tools/entry-ops-mcp && PYTHONPATH=src:../../packages/entry-ops-core/src python3 -m pytest`
 * `cd mcp_tools/pack-authoring-mcp && python3 -m pytest` *(target: **0 failed**)*
 * `python3 -m pytest tests/` from repo root
-* Call `pack_authoring_mcp.validate.validate_pack_draft(pack_root)` on all 6 packs and confirm `valid == True`.
+* Call `pack_authoring_mcp.validate.validate_pack_draft(pack_root)` on all 6 packs and confirm `valid == True` (expected warnings like underwriting `R-PB-03` allowed).
 
 
 

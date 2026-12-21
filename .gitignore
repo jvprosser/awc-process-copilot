@@ -219,3 +219,8 @@ __marimo__/
 
 # Adjuster GUI frontend dependencies
 node_modules/
+
+# Local leftovers that must not block a clean cutover tree
+.DS_Store
+claims-ops-agent.tar.gz
+
