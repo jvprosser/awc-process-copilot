@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 import yaml
 
@@ -46,6 +46,7 @@ def route_claim(
     claim_id: int | str,
     *,
     playbook_path: str | Path | None = None,
+    field_types: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run playbook probes in priority order; return next step / agent / tools."""
     if not isinstance(case, dict):
@@ -55,9 +56,9 @@ def route_claim(
     mode = _routing_mode(playbook)
     if mode == "parallel_lanes":
         _validate_parallel_playbook(playbook)
-        return _route_parallel(case, claim_id, playbook)
+        return _route_parallel(case, claim_id, playbook, field_types)
     if playbook.get("exception_probes"):
-        return _route_with_exceptions(case, claim_id, playbook)
+        return _route_with_exceptions(case, claim_id, playbook, field_types)
     priorities = list(playbook.get("priorities") or [])
     probes = playbook.get("probes") or {}
     matched: list[dict[str, Any]] = []
@@ -66,7 +67,7 @@ def route_claim(
         form = str(probe_cfg.get("form") or "ASK").upper()
         if str(probe_cfg.get("cel") or "").strip():
             form = "ASK"
-        result = _exec_probe(case, probe_cfg, form)
+        result = _exec_probe(case, probe_cfg, form, field_types)
         action = _match_action(playbook, probe_id, form, result)
         assigned = action is not None
         matched.append(_trace_entry(probe_id, probe_cfg, form, result, assigned))
@@ -100,6 +101,7 @@ def _route_with_exceptions(
     case: dict[str, Any],
     claim_id: int | str,
     playbook: dict[str, Any],
+    field_types: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Score every exception probe, then first-match the disposition."""
     priorities = list(playbook.get("priorities") or [])
@@ -114,7 +116,7 @@ def _route_with_exceptions(
         form = str(probe_cfg.get("form") or "ASK").upper()
         if str(probe_cfg.get("cel") or "").strip():
             form = "ASK"
-        result = _exec_probe(case, probe_cfg, form)
+        result = _exec_probe(case, probe_cfg, form, field_types)
         action = _match_action(playbook, probe_id, form, result)
         entry = _trace_entry(probe_id, probe_cfg, form, result, action is not None)
         trace.append(entry)
@@ -232,6 +234,7 @@ def _route_parallel(
     case: dict[str, Any],
     claim_id: int | str,
     playbook: dict[str, Any],
+    field_types: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Exceptions, then blocking stops, then one first-match per lane."""
     exception_ids = [str(probe_id) for probe_id in (playbook.get("exception_probes") or [])]
@@ -245,14 +248,14 @@ def _route_parallel(
     trace: list[dict[str, Any]] = []
     found: list[dict[str, Any]] = []
     for probe_id in exception_ids:
-        action, entry, probe_cfg = _eval_probe(case, playbook, probe_id)
+        action, entry, probe_cfg = _eval_probe(case, playbook, probe_id, field_types)
         trace.append(entry)
         if action is not None:
             found.append(_exception_item(case, probe_id, probe_cfg, action, entry))
 
     if found:
         for idx, probe_id in enumerate(disposition_ids):
-            action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id)
+            action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id, field_types)
             trace.append(entry)
             if action is None:
                 continue
@@ -288,6 +291,7 @@ def _route_parallel(
         trace,
         remaining=lane_ids + late_blocking,
         version=version,
+        field_types=field_types,
     )
     if blocked is not None:
         return blocked
@@ -298,7 +302,7 @@ def _route_parallel(
         ids = [str(probe_id) for probe_id in probe_ids]
         lane_trace: list[dict[str, Any]] = []
         for idx, probe_id in enumerate(ids):
-            action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id)
+            action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id, field_types)
             lane_trace.append(entry)
             fallback_trace.append(entry)
             if action is None:
@@ -324,6 +328,7 @@ def _route_parallel(
             fallback_trace,
             remaining=[],
             version=version,
+            field_types=field_types,
         )
         if blocked is not None:
             return blocked
@@ -376,9 +381,10 @@ def _first_blocking(
     *,
     remaining: list[str],
     version: str | None,
+    field_types: Mapping[str, str] | None = None,
 ) -> dict[str, Any] | None:
     for idx, probe_id in enumerate(probe_ids):
-        action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id)
+        action, entry, _probe_cfg = _eval_probe(case, playbook, probe_id, field_types)
         trace.append(entry)
         if action is None:
             continue
@@ -400,12 +406,13 @@ def _eval_probe(
     case: dict[str, Any],
     playbook: dict[str, Any],
     probe_id: str,
+    field_types: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any], dict[str, Any]]:
     probe_cfg = (playbook.get("probes") or {})[probe_id]
     form = str(probe_cfg.get("form") or "ASK").upper()
     if str(probe_cfg.get("cel") or "").strip():
         form = "ASK"
-    result = _exec_probe(case, probe_cfg, form)
+    result = _exec_probe(case, probe_cfg, form, field_types)
     action = _match_action(playbook, probe_id, form, result)
     entry = _trace_entry(probe_id, probe_cfg, form, result, action is not None)
     return action, entry, probe_cfg
@@ -569,10 +576,15 @@ def _load_playbook(playbook_path: str | Path | None) -> dict[str, Any]:
         return yaml.safe_load(f)
 
 
-def _exec_probe(case: dict[str, Any], probe_cfg: dict[str, Any], form: str) -> Any:
+def _exec_probe(
+    case: dict[str, Any],
+    probe_cfg: dict[str, Any],
+    form: str,
+    field_types: Mapping[str, str] | None = None,
+) -> Any:
     cel = probe_cfg.get("cel")
     if cel is not None and str(cel).strip():
-        return eval_cel(str(cel), case)
+        return eval_cel(str(cel), case, field_types)
     if form == "ASK":
         return eval_match(probe_cfg.get("match") or {}, case)
     if form == "SELECT":

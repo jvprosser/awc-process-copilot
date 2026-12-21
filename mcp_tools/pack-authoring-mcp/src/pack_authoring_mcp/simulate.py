@@ -9,6 +9,7 @@ from typing import Any
 from entry_ops_core.graph.case_json import build_pack_case
 from entry_ops_core.graph.route_claim import route_claim
 from entry_ops_core.graph.validate_graph import validate_claim_graph
+from entry_ops_core.ontology_sync import load_cel_field_types
 from entry_ops_core.pack import load_pack
 
 _ROUTE_KEYS = (
@@ -68,7 +69,12 @@ def _route(root: Path, entry_id: str, spine: Any, signals: Any) -> dict[str, Any
     try:
         case = build_pack_case(entry_id, pack=pack, spine=spine, signals=signals)
         report = validate_claim_graph(case, entry_id)
-        decision = route_claim(case, entry_id, playbook_path=pack.playbook_path)
+        decision = route_claim(
+            case,
+            entry_id,
+            playbook_path=pack.playbook_path,
+            field_types=load_cel_field_types(root, pack),
+        )
     except Exception as exc:
         return {"next_step": None, "validation_errors": [str(exc)]}
     route = {key: decision.get(key) for key in _ROUTE_KEYS}

@@ -56,6 +56,40 @@ def load_ontology(pack_root: Path) -> dict[str, Any]:
     return payload
 
 
+def load_cel_field_types(pack_root: Path, pack: Any) -> dict[str, str]:
+    """Tolerant ontology/boolean map for CEL flatten. Never raises."""
+    types: dict[str, str] = {}
+    fields: dict[str, Any] = {}
+    payload: Any = None
+    try:
+        path = ontology_path(Path(pack_root))
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError, TypeError):
+        payload = None
+    if isinstance(payload, dict):
+        raw_fields = payload.get("fields")
+        if isinstance(raw_fields, dict):
+            fields = raw_fields
+            for name, spec in fields.items():
+                if not isinstance(spec, dict):
+                    continue
+                kind = str(spec.get("type") or "").strip().lower()
+                if kind in NUMERIC:
+                    types[str(name)] = "numeric"
+                elif kind == "boolean":
+                    types[str(name)] = "boolean"
+    graph = getattr(pack, "graph", None) or {}
+    raw_bools = graph.get("booleans") if isinstance(graph, dict) else None
+    if isinstance(raw_bools, dict):
+        bool_names = [str(name) for name in raw_bools]
+    else:
+        bool_names = [str(name) for name in (raw_bools or [])]
+    for name in bool_names:
+        if name not in fields:
+            types[name] = "boolean"
+    return types
+
+
 def is_numeric(type_name: str) -> bool:
     return type_name in NUMERIC
 
