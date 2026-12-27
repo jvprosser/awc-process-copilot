@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Mapping
 
 import celpy
@@ -10,115 +10,31 @@ from celpy.adapter import json_to_cel
 
 _ENV = celpy.Environment()
 _PROGRAMS: dict[str, Any] = {}
-_LIST_KEYS = (
-    "coverage_type_codes",
-    "insured_operators",
-    "offers",
-    "hardship_reason_codes",
-    "pending_court_orders",
-    "roles",
-)
-_STR_KEYS = (
-    "docket_number",
-    "filed_date",
-    "closed_date",
-    "served_date",
-    "litigation_status_code",
-    "incident_report_number",
-    "fault_basis_code",
-    "loss_date",
-    "effective_date",
-    "expiration_date",
-    "cancellation_date",
-    "policy_status_code",
-    "defense_counsel_party_id",
-    "plaintiff_counsel_party_id",
-    "hardship_category",
-    "participant_marital_status",
-    "distribution_type_code",
-    "request_status_code",
-    "line_of_business",
-    "class_code",
-    "naics_code",
-    "financial_stability_tier",
-    "construction_type",
-    "protection_class",
-    "flood_zone",
-    "low_ocr_spans",
-    "rental_review_detail",
-    "four_point_review_detail",
-    "loss_run_review_detail",
-    "large_loss_review_detail",
-    "tenant_roster_review_detail",
-    "intake_purpose_code",
-    "triage_status_code",
-    "fnol_number",
-    "submission_status_code",
-)
-_NUM_KEYS = (
-    "rmd_shortfall_amount",
-    "requested_amount",
-    "documented_financial_need_amount",
-    "estimated_tax_withholding_amount",
-    "available_plan_loan_capacity",
-    "prior_emergency_distributions_this_year",
-    "estimated_loss_amount",
-    "deductible_amount",
-    "paid_loss_amount",
-    "adverse_fault_percent",
-    "net_recoverable_amount",
-    "total_insured_value",
-    "prior_claims_count",
-    "claims_count_36m",
-    "total_incurred_36m",
-    "siu_score",
-    "survey_age_months",
-    "wind_tier",
-    "year_built",
-    "square_footage",
-    "financial_score",
-    "min_ocr_confidence",
-    "sov_min_coinsurance_pct",
-)
-_BOOL_KEYS = (
-    "fnol_exists",
-    "hold_or_aml_flag",
-    "has_participant_self_certified",
-    "requires_substantiation_audit",
-    "plan_subject_to_qjsa",
-    "plan_mandates_loan_exhaustion",
-    "spousal_consent_verified",
-    "has_active_qdro_hold",
-    "is_in_flood_plain",
-    "has_open_loss_past_36m",
-    "inspection_completed",
-    "has_underwriter",
-    "has_ofac_match",
-    "tax_lien_unresolved",
-    "has_survey_on_file",
-    "has_recent_cat_run",
-    "wiring_updated",
-    "has_sprinklers",
-    "ocr_document_present",
-    "sov_present",
-    "sov_schedule_incomplete",
-    "rental_worksheet_present",
-    "rental_needs_review",
-    "four_point_present",
-    "four_point_needs_review",
-    "loss_run_present",
-    "loss_run_needs_review",
-    "large_loss_present",
-    "large_loss_needs_review",
-    "tenant_roster_present",
-    "tenant_roster_needs_review",
-    "has_decline",
-)
+
+
+def coerce_optional_bool(value: Any) -> Any:
+    """Strict bool map. Unrecognized values stay untouched."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        if value == 1:
+            return True
+        if value == 0:
+            return False
+        return value
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in {"true", "1", "yes"}:
+            return True
+        if text in {"false", "0", "no"}:
+            return False
+        return value
+    return value
 
 
 def flatten_case(
     case: dict[str, Any],
-    field_types: Mapping[str, str] | None = None,
+    field_specs: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Lift nested signals onto the root the same way YAML get_path did."""
     out = {k: v for k, v in case.items() if k != "signals"}
@@ -136,68 +52,54 @@ def flatten_case(
                         out[key] = val
                     elif cur is None:
                         out[key] = val
-    for key in _LIST_KEYS:
-        if not isinstance(out.get(key), list):
-            out[key] = []
-    for key in _STR_KEYS:
-        value = out.get(key)
-        if value in (None,):
-            out[key] = ""
-        elif not isinstance(value, (list, dict, bool)):
-            out[key] = str(value).strip()
-    for key in _NUM_KEYS:
-        raw = out.get(key)
-        if isinstance(raw, bool) or raw in (None, ""):
-            out[key] = 0.0
-        elif isinstance(raw, (int, float)):
-            out[key] = float(raw)
-        else:
-            try:
-                out[key] = float(raw)
-            except (TypeError, ValueError):
-                out[key] = 0.0
-    for key in _BOOL_KEYS:
-        value = out.get(key)
-        if value in (None, ""):
-            out[key] = False
-        elif not isinstance(value, bool):
-            out[key] = str(value).strip().lower() in {"true", "1", "yes"}
-    extra_num_keys = {
-        key for key, kind in (field_types or {}).items() if kind == "numeric"
-    } - set(_NUM_KEYS)
-    extra_bool_keys = {
-        key for key, kind in (field_types or {}).items() if kind == "boolean"
-    } - set(_BOOL_KEYS)
-    for key in extra_num_keys:
-        if key not in out or out[key] is None or out[key] == "":
-            continue
-        raw = out[key]
-        if isinstance(raw, bool):
-            continue
-        if isinstance(raw, (int, float)):
-            out[key] = float(raw)
-        elif isinstance(raw, str):
-            try:
-                out[key] = float(raw.strip())
-            except ValueError:
+    if field_specs:
+        for key, spec in field_specs.items():
+            if not isinstance(spec, Mapping):
                 continue
-    for key in extra_bool_keys:
-        if key not in out or out[key] is None or out[key] == "":
-            continue
-        raw = out[key]
-        if isinstance(raw, bool):
-            continue
-        if isinstance(raw, str):
-            text = raw.strip().lower()
-            if text in {"true", "1", "yes"}:
-                out[key] = True
-            elif text in {"false", "0", "no"}:
-                out[key] = False
-        elif isinstance(raw, int):
-            if raw == 1:
-                out[key] = True
-            elif raw == 0:
-                out[key] = False
+            kind = spec.get("kind")
+            has_default = bool(spec.get("has_default"))
+            nullable = bool(spec.get("nullable"))
+            if kind == "list":
+                if not isinstance(out.get(key), list):
+                    if has_default and not nullable:
+                        default = spec.get("default")
+                        out[key] = list(default) if isinstance(default, list) else []
+                continue
+            if kind == "string":
+                if key not in out or out[key] is None:
+                    if has_default and not nullable:
+                        out[key] = str(spec.get("default"))
+                    continue
+                value = out[key]
+                if isinstance(value, datetime):
+                    out[key] = value.date().isoformat()
+                elif isinstance(value, date):
+                    out[key] = value.isoformat()
+                elif not isinstance(value, (list, dict, bool)):
+                    out[key] = str(value).strip()
+                continue
+            if kind == "numeric":
+                if key not in out or out[key] is None or out[key] == "":
+                    if has_default and not nullable:
+                        out[key] = float(spec.get("default"))
+                    continue
+                raw = out[key]
+                if isinstance(raw, bool):
+                    continue
+                if isinstance(raw, (int, float)):
+                    out[key] = float(raw)
+                elif isinstance(raw, str):
+                    try:
+                        out[key] = float(raw.strip())
+                    except ValueError:
+                        continue
+                continue
+            if kind == "boolean":
+                if key not in out or out[key] is None or out[key] == "":
+                    if has_default and not nullable:
+                        out[key] = bool(spec.get("default"))
+                    continue
+                out[key] = coerce_optional_bool(out[key])
     out["eval_date"] = date.today().isoformat()
     return out
 
@@ -213,13 +115,54 @@ def compile_cel(expr: str) -> Any:
     return program
 
 
+def _from_cel(value: Any) -> Any:
+    if value is None:
+        return None
+    name = type(value).__name__
+    if name == "NullType":
+        return None
+    if name == "BoolType" or isinstance(value, bool):
+        return bool(value)
+    if name in {"IntType", "UintType"}:
+        return int(value)
+    if name == "DoubleType":
+        return float(value)
+    if name == "StringType":
+        return str(value)
+    if name in {"ListType"} or isinstance(value, list):
+        return [_from_cel(item) for item in value]
+    if name in {"MapType"} or isinstance(value, dict):
+        converted = {}
+        for key, item in value.items():
+            native_key = _from_cel(key)
+            converted[native_key if isinstance(native_key, str) else str(native_key)] = _from_cel(item)
+        return converted
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, float):
+        return float(value)
+    if isinstance(value, str):
+        return str(value)
+    return value
+
+
+def eval_cel_value(
+    expr: str,
+    case: Mapping[str, Any],
+    *,
+    field_specs: Mapping[str, Mapping[str, Any]] | None = None,
+) -> Any:
+    """Evaluate CEL and return the native Python value."""
+    program = compile_cel(expr)
+    activation = json_to_cel(flatten_case(dict(case), field_specs))
+    return _from_cel(program.evaluate(activation))
+
+
 def eval_cel(
     expr: str,
-    case: dict[str, Any],
-    field_types: Mapping[str, str] | None = None,
+    case: Mapping[str, Any],
+    *,
+    field_specs: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> bool:
     """Return True when the CEL expression is true on the flattened case JSON."""
-    program = compile_cel(expr)
-    activation = json_to_cel(flatten_case(case, field_types))
-    result = program.evaluate(activation)
-    return bool(result)
+    return bool(eval_cel_value(expr, case, field_specs=field_specs))

@@ -1,0 +1,31 @@
+{
+  "claim_id": 401,
+  "database": "car_insurance_claims",
+  "operators": [
+    {
+      "driver_role_code": "INSURED_OPERATOR",
+      "was_cited_indicator": false,
+      "impairment_suspected_indicator": false,
+      "license_status_code": "VALID",
+      "listed_on_policy": true,
+      "is_excluded_driver": false
+    }
+  ],
+  "policy": {
+    "claim_status_code": "OPEN",
+    "claim_number": "CLM-2025-000401",
+    "policy_number": "PA-1001",
+    "policy_status_code": "ACTIVE",
+    "effective_date": "2025-01-01",
+    "expiration_date": "2026-01-01",
+    "cancellation_date": null,
+    "loss_date": "2026-01-15"
+  },
+  "police_reports": [
+    {
+      "report_number": "SPD-25-11887",
+      "agency_name": "Springfield Police Department",
+      "narrative_summary": "Unit 2 cited for failure to reduce speed; rear-end collision."
+    }
+  ]
+}

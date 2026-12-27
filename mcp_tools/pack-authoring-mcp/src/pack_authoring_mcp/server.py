@@ -225,14 +225,37 @@ def _redact(value: Any) -> Any:
     return value
 
 
+def _skip_patch_path(rel: str) -> bool:
+    parts = Path(rel).parts
+    name = Path(rel).name
+    return (
+        "__pycache__" in parts
+        or name.endswith(".pyc")
+        or name == ".DS_Store"
+    )
+
+
+def _read_patch_lines(path: Path) -> list[str] | None:
+    if not path.is_file():
+        return []
+    try:
+        return path.read_text(encoding="utf-8").splitlines(keepends=True)
+    except UnicodeDecodeError:
+        return None
+
+
 def _unified(baseline: Path, draft: Path, pack_id: str) -> str:
     chunks = []
     files = {path.relative_to(draft).as_posix() for path in draft.rglob("*") if path.is_file()}
     if baseline.is_dir():
         files.update(path.relative_to(baseline).as_posix() for path in baseline.rglob("*") if path.is_file())
     for rel in sorted(files):
-        before = (baseline / rel).read_text(encoding="utf-8").splitlines(keepends=True) if (baseline / rel).is_file() else []
-        after = (draft / rel).read_text(encoding="utf-8").splitlines(keepends=True) if (draft / rel).is_file() else []
+        if _skip_patch_path(rel):
+            continue
+        before = _read_patch_lines(baseline / rel)
+        after = _read_patch_lines(draft / rel)
+        if before is None or after is None:
+            continue
         if before == after:
             continue
         chunks.extend(

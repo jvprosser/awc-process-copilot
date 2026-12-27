@@ -30,6 +30,22 @@ def _bool_fields(row: dict[str, Any], keys: list[str]) -> dict[str, Any]:
     return out
 
 
+def _normalize_operator(row: dict[str, Any]) -> dict[str, Any]:
+    out = _bool_fields(
+        row,
+        [
+            "was_cited_indicator",
+            "impairment_suspected_indicator",
+            "on_policy",
+            "is_excluded_driver",
+        ],
+    )
+    if "license_status_code" in out:
+        value = out.get("license_status_code")
+        out["license_status_code"] = "" if value is None else str(value).strip()
+    return out
+
+
 def get_claim_spine(
     claim_id: str,
     database: str | None = None,
@@ -81,7 +97,9 @@ def get_claim_spine(
         ],
     )
     roles = [
-        _bool_fields(r, ["is_current_assignment"]) for r in role_rows
+        _bool_fields(r, ["is_current_assignment"])
+        for r in role_rows
+        if isinstance(r, dict)
     ]
     return json.dumps(
         {
@@ -196,16 +214,9 @@ def get_claim_routing_signals(
             "injury_ids": [r.get("claim_injury_id") for r in injuries],
             "offers": offers,
             "insured_operators": [
-                _bool_fields(
-                    r,
-                    [
-                        "was_cited_indicator",
-                        "impairment_suspected_indicator",
-                        "on_policy",
-                        "is_excluded_driver",
-                    ],
-                )
+                _normalize_operator(r)
                 for r in operators
+                if isinstance(r, dict)
             ],
             "payment_ids": [r.get("claim_payment_id") for r in payments],
             "recovery_ids": [r.get("claim_recovery_id") for r in recoveries],

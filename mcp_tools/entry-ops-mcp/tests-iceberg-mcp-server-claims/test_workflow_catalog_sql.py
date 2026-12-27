@@ -18,7 +18,7 @@ def test_workflow_fnol_spine_sql_is_trino():
         encoding="utf-8"
     )
     assert '"{catalog}"."{schema}".fnol' in text
-    assert "fnol_id = ?" in text
+    assert "fnol_id = CAST(? AS BIGINT)" in text
     assert "pc.coverage_id = cov.coverage_id" in text
     assert "REFRESH" not in text.upper()
     assert ";" not in text
@@ -29,6 +29,6 @@ def test_workflow_adjuster_sql_is_trino():
         ROOT / "packs" / "claims" / "catalog" / "sql" / "list_adjuster_open_claims.sql"
     ).read_text(encoding="utf-8")
     assert '"{catalog}"."{schema}".claim' in text
-    assert "party_id = ?" in text
+    assert "r.party_id = CAST(? AS BIGINT)" in text
     assert "INVALIDATE" not in text.upper()
     assert ";" not in text

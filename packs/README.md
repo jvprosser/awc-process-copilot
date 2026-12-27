@@ -1,6 +1,6 @@
 # Packs
 
-Same control plane for every domain. The orchestrator calls `intake_and_route` before it calls `task`. CEL probes and the playbook decide the lane. The LLM does not decide hardship, RMD, ERISA, underwriting appetite, or whether to waive subrogation.
+Same control plane for every domain. On a process turn the orchestrator calls `intake_and_route` before it calls `task`. On claims and underwriting, a pure factual question about a named id calls `query_view_for_question` and does not route. CEL probes and the playbook decide the lane. The LLM does not decide hardship, RMD, ERISA, underwriting appetite, or whether to waive subrogation.
 
 The server for all of them is `entry-ops-mcp`.
 
@@ -23,7 +23,7 @@ The server for all of them is `entry-ops-mcp`.
 | Rollovers | `agent_bundles/finserv-copilot` | `retirement_rollovers` | `rollover` |
 | Underwriting | `agent_bundles/underwriting-copilot` | `underwriting` | `submission` |
 
-The orchestrator does not call `task` until `intake_and_route` or `record_checkpoint_and_route` has returned a `coworker` in the current turn. Each specialist `description` is only that coworker string. A specialist that is missing `entry_id` or `next_step` stops and asks for intake. Loading a skill names the pack. It does not pick a subagent.
+The orchestrator does not call `task` until `intake_and_route` or `record_checkpoint_and_route` has returned a `coworker` in the current turn. A `query_view_for_question` turn never calls `task`. Each specialist `description` is only that coworker string. A specialist that is missing `entry_id` or `next_step` stops and asks for intake. Loading a skill names the pack. It does not pick a subagent.
 
 Audit rows go through `record_audit_event` (`allow`). `run_named_write` rejects `write_audit_event` and `append_agent_audit_event`. Playbooks still say `write: write_audit_event` as the route hint. Domain writes (`deny_claim`, `create_pd_task`, `promote_audit_run`, and the rest) stay on `run_named_write` (`ask`). On the claims bundle, `record_checkpoint_and_route` is `allow`. Underwriting and finserv keep that tool on `ask`.
 
@@ -54,7 +54,7 @@ packs/<id>/
 |---|---|---|
 | `README.md` | Cases and expected routes | Humans |
 | `pack.yaml` | Pack `id`, `entry_type`, intake labels, schema/playbook/exemplars, graph builder | `entry_ops_core.pack.load_pack` |
-| `exemplars.yaml` | Unstructured phrases, `labels`, `dispatch` | `pre_route_text`. Advisory only; an entry id still goes through `intake_and_route` |
+| `exemplars.yaml` | Unstructured phrases, `labels`, `dispatch`. Claims and underwriting also `view_qa_exemplars` | `pre_route_text` for notes with no id. `query_view_for_question` for claims/underwriting factual questions. Process turns with an id still go through `intake_and_route` |
 | `catalog/catalog.yaml` | Allow-list. `package: fixtures` is the only special case. `handlers:` is an optional module path | `entry_ops_core.named_catalog.execute` |
 | `ontology/*.json` | Case field schema (JSON, not Turtle) | The case builder |
 | `playbook/playbook.yaml` | Probe CEL + actions (`step`, `agent`, `coworker`, `write`, `lane`) | `route_entry` |

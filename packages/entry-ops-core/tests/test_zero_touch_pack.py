@@ -9,7 +9,6 @@ import sys
 from pathlib import Path
 
 from entry_ops_core.entry import build_entry_graph, pre_route_text
-from entry_ops_core.graph import cel_rules
 from entry_ops_core.named_catalog import execute
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -111,135 +110,18 @@ def test_core_has_no_claims_database_or_claims_handler_import():
         assert "iceberg_mcp_server_claims" not in text, path
 
 
-FROZEN_NUM_KEYS = frozenset(
-    {
-        "rmd_shortfall_amount",
-        "requested_amount",
-        "documented_financial_need_amount",
-        "estimated_tax_withholding_amount",
-        "available_plan_loan_capacity",
-        "prior_emergency_distributions_this_year",
-        "estimated_loss_amount",
-        "deductible_amount",
-        "paid_loss_amount",
-        "adverse_fault_percent",
-        "net_recoverable_amount",
-        "total_insured_value",
-        "prior_claims_count",
-        "claims_count_36m",
-        "total_incurred_36m",
-        "siu_score",
-        "survey_age_months",
-        "wind_tier",
-        "year_built",
-        "square_footage",
-        "financial_score",
-        "min_ocr_confidence",
-        "sov_min_coinsurance_pct",
+def test_legacy_cel_key_sets_are_gone():
+    source = (CORE_SRC / "entry_ops_core" / "graph" / "cel_rules.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    assigned = {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        for target in node.targets
+        if isinstance(target, ast.Name)
     }
-)
-FROZEN_BOOL_KEYS = frozenset(
-    {
-        "fnol_exists",
-        "hold_or_aml_flag",
-        "has_participant_self_certified",
-        "requires_substantiation_audit",
-        "plan_subject_to_qjsa",
-        "plan_mandates_loan_exhaustion",
-        "spousal_consent_verified",
-        "has_active_qdro_hold",
-        "is_in_flood_plain",
-        "has_open_loss_past_36m",
-        "inspection_completed",
-        "has_underwriter",
-        "has_ofac_match",
-        "tax_lien_unresolved",
-        "has_survey_on_file",
-        "has_recent_cat_run",
-        "wiring_updated",
-        "has_sprinklers",
-        "ocr_document_present",
-        "sov_present",
-        "sov_schedule_incomplete",
-        "rental_worksheet_present",
-        "rental_needs_review",
-        "four_point_present",
-        "four_point_needs_review",
-        "loss_run_present",
-        "loss_run_needs_review",
-        "large_loss_present",
-        "large_loss_needs_review",
-        "tenant_roster_present",
-        "tenant_roster_needs_review",
-        "has_decline",
-    }
-)
-FROZEN_STR_KEYS = frozenset(
-    {
-        "docket_number",
-        "filed_date",
-        "closed_date",
-        "served_date",
-        "litigation_status_code",
-        "incident_report_number",
-        "fault_basis_code",
-        "loss_date",
-        "effective_date",
-        "expiration_date",
-        "cancellation_date",
-        "policy_status_code",
-        "defense_counsel_party_id",
-        "plaintiff_counsel_party_id",
-        "hardship_category",
-        "participant_marital_status",
-        "distribution_type_code",
-        "request_status_code",
-        "line_of_business",
-        "class_code",
-        "naics_code",
-        "financial_stability_tier",
-        "construction_type",
-        "protection_class",
-        "flood_zone",
-        "low_ocr_spans",
-        "rental_review_detail",
-        "four_point_review_detail",
-        "loss_run_review_detail",
-        "large_loss_review_detail",
-        "tenant_roster_review_detail",
-        "intake_purpose_code",
-        "triage_status_code",
-        "fnol_number",
-        "submission_status_code",
-    }
-)
-FROZEN_LIST_KEYS = frozenset(
-    {
-        "coverage_type_codes",
-        "insured_operators",
-        "offers",
-        "hardship_reason_codes",
-        "pending_court_orders",
-        "roles",
-    }
-)
-_NUM_BOOL_FREEZE_MSG = (
-    "New numeric/boolean pack fields must be typed in packs/<id>/ontology/*.json "
-    "(or graph.booleans), not added to cel_rules.py."
-)
-_STR_LIST_FREEZE_MSG = "_STR_KEYS/_LIST_KEYS are frozen; emit defaults in pack SQL or handlers."
-_GRANDFATHERED_BUILDERS = {"build_claim_case", "build_fnol_case", "build_pack_case"}
-
-
-def _assert_legacy_key_freeze() -> None:
-    assert set(cel_rules._NUM_KEYS) <= FROZEN_NUM_KEYS, _NUM_BOOL_FREEZE_MSG
-    assert set(cel_rules._BOOL_KEYS) <= FROZEN_BOOL_KEYS, _NUM_BOOL_FREEZE_MSG
-    assert set(cel_rules._STR_KEYS) <= FROZEN_STR_KEYS, _STR_LIST_FREEZE_MSG
-    assert set(cel_rules._LIST_KEYS) <= FROZEN_LIST_KEYS, _STR_LIST_FREEZE_MSG
-
-
-def test_legacy_cel_key_sets_are_frozen():
-    _assert_legacy_key_freeze()
+    for name in ("_NUM_KEYS", "_BOOL_KEYS", "_STR_KEYS", "_LIST_KEYS"):
+        assert name not in assigned
 
 
 def test_no_new_pack_specific_case_builders():
@@ -252,4 +134,17 @@ def test_no_new_pack_specific_case_builders():
         and node.name.startswith("build_")
         and node.name.endswith("_case")
     }
-    assert found <= _GRANDFATHERED_BUILDERS
+    assert found == {"build_pack_case"}
+
+
+def test_validate_graph_is_declarative():
+    source = (CORE_SRC / "entry_ops_core" / "graph" / "validate_graph.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Compare):
+            for comparator in node.comparators:
+                if isinstance(comparator, ast.Constant) and comparator.value in {"triangle", "fnol"}:
+                    raise AssertionError("validate_graph.py still compares builder names")
+    text = source
+    for banned in ('"triangle"', '"fnol_exists"', '"claim_exists"'):
+        assert banned not in text

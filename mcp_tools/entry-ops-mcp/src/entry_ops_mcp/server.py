@@ -9,17 +9,34 @@ from uuid import uuid4
 from entry_ops_core.entry import pre_route_text as route_text
 from entry_ops_core.entry import save_entry_artifact as save_artifact
 from entry_ops_mcp.audit_writer import record_audit_event
-from entry_ops_mcp.precedent import get_checkpoint_precedent
+from entry_ops_mcp.precedent import read_checkpoint_precedent
 from entry_ops_mcp.intake import intake_and_route as intake_entry
 from entry_ops_mcp.intake import list_open_entries as list_entries
 from entry_ops_mcp.intake import record_checkpoint_and_route as record_and_route
 from entry_ops_mcp.intake import record_checkpoints_and_route as record_batch_and_route
-from named_catalog_mcp.server import run_named_query, run_named_write
+from entry_ops_mcp.view_qa import query_view_for_question as query_view
+from named_catalog_mcp.server import coerce_entry_id, run_named_query, run_named_write
 
 
-def intake_and_route(pack_id: str, entry_type: str, entry_id: str) -> dict[str, Any]:
+def get_checkpoint_precedent(pack_id: str, checkpoint_key: str) -> dict[str, Any]:
+    """Return the reviewed markdown for one declared checkpoint, if it exists."""
+    return read_checkpoint_precedent(pack_id, checkpoint_key)
+
+
+def intake_and_route(pack_id: str, entry_type: str, entry_id: str | int) -> dict[str, Any]:
     """Read the entry and return the compact route. No spine or signals."""
-    return intake_entry(pack_id, entry_type, entry_id)
+    try:
+        coerced = coerce_entry_id(entry_id)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc), "pack_id": pack_id, "entry_type": entry_type}
+    if not coerced:
+        return {
+            "ok": False,
+            "error": "entry_id is required",
+            "pack_id": pack_id,
+            "entry_type": entry_type,
+        }
+    return intake_entry(pack_id, entry_type, coerced)
 
 
 def record_checkpoint_and_route(
@@ -57,6 +74,16 @@ def record_checkpoints_and_route(
 def pre_route_text(pack_id: str, text: str, entry_id: str | None = None) -> dict[str, Any]:
     """Classify unstructured text. An entry id supersedes cosine."""
     return route_text(pack_id, text, entry_id)
+
+
+def query_view_for_question(
+    pack_id: str,
+    entry_type: str,
+    entry_id: str | int,
+    question: str,
+) -> dict[str, Any]:
+    """Answer a factual question about an entry using an allow-listed read-only view. Does not change workflow state."""
+    return query_view(pack_id, entry_type, entry_id, question)
 
 
 def list_open_entries(pack_id: str, party_id: str) -> dict[str, Any]:
@@ -168,6 +195,7 @@ def build_server():
     for fn in (intake_and_route, pre_route_text, list_open_entries, run_named_query, save_entry_artifact):
         mcp.tool(annotations=read_only)(fn)
     mcp.tool(annotations=precedent)(get_checkpoint_precedent)
+    mcp.tool(annotations=precedent)(query_view_for_question)
     mcp.tool(annotations=audit)(record_audit_event)
     mcp.tool(annotations=checkpoint)(record_checkpoint_and_route)
     mcp.tool(annotations=checkpoint)(record_checkpoints_and_route)

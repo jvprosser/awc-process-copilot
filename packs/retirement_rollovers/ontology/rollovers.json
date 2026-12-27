@@ -2,13 +2,14 @@
   "id": "retirement_rollovers",
   "label": "Retirement rollover request case JSON",
   "case_class": "RolloverRequest",
+  "sql_generation": { "enabled": false },
   "fields": {
     "case_exists": { "type": "boolean" },
-    "request_status_code": { "type": "string" },
+    "request_status_code": { "type": "string", "default": "", "nullable": false },
     "rollover_type_code": { "type": "string" },
     "plan_id": { "type": "string" },
     "participant_id": { "type": "string" },
-    "missing_spousal_consent": { "type": "boolean" },
-    "missing_required_docs": { "type": "boolean" }
+    "missing_spousal_consent": { "type": "boolean", "default": false, "nullable": false },
+    "missing_required_docs": { "type": "boolean", "default": false, "nullable": false }
   }
 }

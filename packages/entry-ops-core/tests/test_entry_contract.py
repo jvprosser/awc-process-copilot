@@ -104,7 +104,7 @@ def test_fnol_builder_and_validation(tmp_path, monkeypatch):
     assert case["claim_exists"] is False
     assert case["has_policy"] is True
     assert case["has_vehicle"] is True
-    assert "COLLISION" in case["coverage_type_codes"] or case["coverage_type_codes"] == []
+    assert case["coverage_type_codes"] == []
     report = validate_entry_graph("fnol", "FNOL-2026-00088")
     assert report["valid"] is True
     assert {c["check"] for c in report["checks"]} == {"fnol_exists", "has_policy", "has_vehicle"}

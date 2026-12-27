@@ -4,12 +4,32 @@ from __future__ import annotations
 
 import json
 
-from entry_ops_core.graph.build_claim_graph import build_claim_graph
-from entry_ops_core.graph.validate_graph import validate_claim_graph
+from pathlib import Path
+
+from entry_ops_core.graph.build_claim_graph import build_claim_graph as _build_claim_graph
+from entry_ops_core.graph.validate_graph import validate_claim_graph as _validate_claim_graph
+from entry_ops_core.pack import load_pack
 from entry_ops_core.studio_io import (
     normalize_signals_payload,
     normalize_spine_payload,
 )
+
+CLAIMS_ROOT = Path(__file__).resolve().parents[3] / "packs" / "claims"
+CLAIMS_PACK = load_pack(CLAIMS_ROOT)
+
+
+def build_claim_graph(claim_id, *, spine=None, signals=None):
+    return _build_claim_graph(
+        claim_id,
+        spine=spine,
+        signals=signals,
+        pack=CLAIMS_PACK,
+        pack_root=CLAIMS_ROOT,
+    )
+
+
+def validate_claim_graph(case, claim_id):
+    return _validate_claim_graph(case, claim_id, pack=CLAIMS_PACK)
 
 
 def test_normalize_fork_spine_envelope():

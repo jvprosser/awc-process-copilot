@@ -108,3 +108,50 @@ exemplars:
   - id: G18
     label: GENERAL_CLAIMS
     text: Other insurance on the loss; adverse party carrier contacted for PD.
+view_qa_threshold: 0.22
+view_qa_margin: 0.03
+view_qa_exemplars:
+  BI_VIEW_QA:
+    view_label: get_bi_view
+    phrases:
+      - were there injuries
+      - was anyone hurt or injured
+      - bodily injury details or severity
+      - body region injured
+      - was an ambulance used or hospitalization required
+      - medical treatment start or end dates
+      - injury description
+  PD_VIEW_QA:
+    view_label: get_pd_view
+    strip_fields:
+      - to_phone
+    phrases:
+      - what happened in the accident
+      - police report narrative summary
+      - police report number date or agency
+      - was a citation issued on the police report
+      - who was at fault or fault determination percentage
+      - fault basis code or fault notes
+      - incident report number on file
+  SUBRO_VIEW_QA:
+    view_label: get_subrogation_view
+    phrases:
+      - is there a subrogation case
+      - subrogation case status
+      - subrogation demand amount or recovered amount
+      - subrogation statute of limitations date
+      - when was the subrogation case opened or closed
+  LITIGATION_VIEW_QA:
+    view_label: get_litigation_view
+    phrases:
+      - lawsuit or litigation status
+      - docket number or court venue
+      - when was the lawsuit filed or served
+      - litigation demand amount
+  DENY_VIEW_QA:
+    view_label: get_deny_view
+    phrases:
+      - driver license status or impairment flag
+      - was the insured operator excluded or listed on the policy
+      - was the insured driver cited
+      - policy effective expiration or cancellation dates

@@ -1,0 +1,23 @@
+{
+  "claim_id": 9104,
+  "case_id": 9104,
+  "submission_id": 9104,
+  "database": "underwriting",
+  "risk_engineering": {
+    "total_insured_value": 6000000,
+    "construction_type": "FRAME",
+    "year_built": 1990,
+    "square_footage": 10000,
+    "protection_class": "3",
+    "has_sprinklers": true,
+    "has_survey_on_file": false,
+    "survey_age_months": 12,
+    "inspection_completed": true,
+    "wind_tier": 0,
+    "has_recent_cat_run": true,
+    "flood_zone": "AE",
+    "is_in_flood_plain": true,
+    "claims_count_36m": 0,
+    "total_incurred_36m": 0
+  }
+}

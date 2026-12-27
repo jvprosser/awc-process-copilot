@@ -19,6 +19,8 @@ from typing import Any
 from entry_ops_mcp.sql_utils import qualify, sql_quote, validate_ident
 
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+_BOOL_TRUE = {"true", "t", "1", "yes"}
+_BOOL_FALSE = {"false", "f", "0", "no"}
 
 
 def _default_database(database: str | None) -> str:
@@ -36,6 +38,46 @@ def validate_run_id(run_id: str) -> str:
             "must start with alnum"
         )
     return rid
+
+
+def _sql_varchar(value: Any) -> str:
+    """Quote a scalar for a VARCHAR audit column. Integers must not stay bare."""
+    if value is None:
+        return "NULL"
+    if isinstance(value, (str, int, float, bool)):
+        return sql_quote(str(value))
+    raise ValueError(f"audit column requires a scalar, got {type(value).__name__}")
+
+
+def _sql_bool(value: Any) -> str:
+    """Match BOOLEAN columns. Invalid values fail closed."""
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, int) and value in (0, 1):
+        return "TRUE" if value == 1 else "FALSE"
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in _BOOL_TRUE:
+            return "TRUE"
+        if text in _BOOL_FALSE:
+            return "FALSE"
+    raise ValueError(f"invalid boolean for audit column: {value!r}")
+
+
+def _sql_probe_ids(value: Any) -> str:
+    if value is None:
+        return "NULL"
+    if isinstance(value, str):
+        return sql_quote(value)
+    if isinstance(value, (list, tuple)):
+        return sql_quote(json.dumps(list(value), default=str))
+    if isinstance(value, (int, float, bool)):
+        return sql_quote(str(value))
+    raise ValueError(
+        f"reason_probe_ids must be a string or list, got {type(value).__name__}"
+    )
 
 
 def _json_field(value: Any, *, fallback: Any = None) -> str:
@@ -64,18 +106,18 @@ def insert_audit_event_sql(database: str, event: dict[str, Any]) -> str:
         "payload_json",
     ]
     values = [
-        sql_quote(event.get("run_id")),
-        f"CAST({sql_quote(event.get('event_ts'))} AS TIMESTAMP)"
+        _sql_varchar(event.get("run_id")),
+        f"CAST({sql_quote(str(event.get('event_ts')))} AS TIMESTAMP)"
         if event.get("event_ts")
         else "CURRENT_TIMESTAMP",
-        sql_quote(event.get("claim_id")),
-        sql_quote(event.get("event_type")),
-        sql_quote(event.get("next_step")),
-        sql_quote(event.get("agent_role")),
-        sql_quote(event.get("lane")),
-        sql_quote(event.get("needs_llm")),
-        sql_quote(event.get("terminal")),
-        _json_field(event.get("reason_probe_ids")),
+        _sql_varchar(event.get("claim_id")),
+        _sql_varchar(event.get("event_type")),
+        _sql_varchar(event.get("next_step")),
+        _sql_varchar(event.get("agent_role")),
+        _sql_varchar(event.get("lane")),
+        _sql_bool(event.get("needs_llm")),
+        _sql_bool(event.get("terminal")),
+        _sql_probe_ids(event.get("reason_probe_ids")),
         _json_field(event.get("payload_json"), fallback=event),
     ]
     return f"INSERT INTO {qualify(db)}.agent_run_audit ({', '.join(cols)}) VALUES ({', '.join(values)})"
@@ -93,17 +135,18 @@ def insert_audit_evidence_sql(database: str, evidence: dict[str, Any]) -> str:
         "content_text",
         "content_uri",
     ]
+    content = evidence.get("content_text") or json.dumps(evidence, default=str)
     values = [
-        sql_quote(evidence.get("run_id")),
-        f"CAST({sql_quote(evidence.get('evidence_ts'))} AS TIMESTAMP)"
+        _sql_varchar(evidence.get("run_id")),
+        f"CAST({sql_quote(str(evidence.get('evidence_ts')))} AS TIMESTAMP)"
         if evidence.get("evidence_ts")
         else "CURRENT_TIMESTAMP",
-        sql_quote(evidence.get("claim_id")),
-        sql_quote(evidence.get("evidence_type")),
-        sql_quote(evidence.get("probe_id")),
-        sql_quote(evidence.get("content_format") or "json"),
-        sql_quote(evidence.get("content_text") or json.dumps(evidence, default=str)),
-        sql_quote(evidence.get("content_uri")),
+        _sql_varchar(evidence.get("claim_id")),
+        _sql_varchar(evidence.get("evidence_type")),
+        _sql_varchar(evidence.get("probe_id")),
+        _sql_varchar(evidence.get("content_format") or "json"),
+        _sql_varchar(content),
+        _sql_varchar(evidence.get("content_uri")),
     ]
     return (
         f"INSERT INTO {qualify(db)}.agent_run_evidence ({', '.join(cols)}) "
@@ -160,11 +203,10 @@ def append_agent_audit_event(
         rid = validate_run_id(run_id)
         db = validate_ident(_default_database(database), "database")
         event = _parse_json_arg(event_json, "event_json")
+        event = {**event, "run_id": rid}
+        sql = insert_audit_event_sql(db, event)
     except ValueError as exc:
         return json.dumps({"error": str(exc)})
-
-    event = {**event, "run_id": rid}
-    sql = insert_audit_event_sql(db, event)
     result = execute_dml(sql)
     if isinstance(result, str) and result.startswith("Error:"):
         return json.dumps({"error": result, "run_id": rid, "database": db})
@@ -184,11 +226,10 @@ def append_agent_audit_evidence(
         rid = validate_run_id(run_id)
         db = validate_ident(_default_database(database), "database")
         evidence = _parse_json_arg(evidence_json, "evidence_json")
+        evidence = {**evidence, "run_id": rid}
+        sql = insert_audit_evidence_sql(db, evidence)
     except ValueError as exc:
         return json.dumps({"error": str(exc)})
-
-    evidence = {**evidence, "run_id": rid}
-    sql = insert_audit_evidence_sql(db, evidence)
     result = execute_dml(sql)
     if isinstance(result, str) and result.startswith("Error:"):
         return json.dumps({"error": result, "run_id": rid, "database": db})

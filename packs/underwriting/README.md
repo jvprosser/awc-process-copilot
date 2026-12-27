@@ -2,7 +2,7 @@
 
 Same control plane as claims and retirement distributions. The playbook decides whether to decline, order an inspection, refer to a senior underwriter, issue an indicative quote, or wait for a human. The LLM does not invent appetite or price.
 
-`intake_and_route` uses `pack_id` `underwriting` and `entry_type` `submission`. `entry_id` is the numeric submission id (`9200`).
+`intake_and_route` uses `pack_id` `underwriting` and `entry_type` `submission`. `entry_id` is the numeric submission id (`9200`). A pure factual question about a named submission, such as `Does submission 9104 have a risk engineering survey on file?`, calls `query_view_for_question` and does not route. Process, triage, and next-step turns still call `intake_and_route`.
 
 Live lake: `ddl/trino_iceberg/underwriting_iceberg.sql` and `ddl/trino_iceberg/underwriting_seed_data.sql`. The bundle is `agent_bundles/underwriting-copilot`. Its MCP server is `entry-ops-mcp`. Fixture JSON stays golden for `packages/entry-ops-core/tests/test_underwriting_pack.py`.
 

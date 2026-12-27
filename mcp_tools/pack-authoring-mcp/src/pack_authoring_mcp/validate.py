@@ -20,7 +20,7 @@ _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _DB = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 _CHECKPOINT = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _HALLUCINATED = ("pack_id", "literal_fields", "numeric_fields", "boolean_fields")
-_BUILDERS = {"generic", "triangle", "fnol"}
+_BUILDERS = {"generic"}
 _READ_PREFIXES = ("select", "with", "show", "describe")
 _WRITE_PREFIXES = ("insert", "update", "delete")
 _FORBIDDEN_WRITES = {"record_checkpoint_input", "write_audit_event", "append_agent_audit_event"}
@@ -28,9 +28,7 @@ _BUILTINS = {
     "true", "false", "null", "in", "size", "has", "exists", "all", "exists_one",
     "filter", "map", "matches", "contains", "startsWith", "endsWith", "timestamp",
     "duration", "int", "uint", "double", "string", "bool", "type", "dyn",
-    "case_exists", "triangle", "fnol_exists", "claim_exists", "has_policy",
-    "has_vehicle", "subro_decision_has_notes", "eval_date", "claim_id", "case_id",
-    "entry_id", "net_recoverable_amount",
+    "case_exists", "eval_date", "claim_id", "case_id", "entry_id",
 }
 _NON_NUMERIC = {"string", "enum", "boolean", "date"}
 _CAST = re.compile(r"CAST\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s+AS\s+(DOUBLE|BIGINT|INTEGER|REAL)\s*\)", re.I)
@@ -53,7 +51,17 @@ def validate_pack_draft(
     root = Path(pack_root)
     errors: list[dict[str, str]] = []
     warnings: list[dict[str, str]] = []
-    pack = load_pack(root)
+    try:
+        pack = load_pack(root)
+    except ValueError as exc:
+        _err(errors, "R-MANIFEST-02", str(exc))
+        return {
+            "valid": False,
+            "governance_tier": "TIER_2_ENGINEERING_REQUIRED",
+            "errors": errors,
+            "warnings": warnings,
+            "diff_stats": {"error_count": len(errors), "warning_count": len(warnings)},
+        }
     raw = pack.raw
     catalog = _load_yaml(root / "catalog" / "catalog.yaml")
     playbook = _load_yaml(pack.playbook_path)
@@ -123,6 +131,44 @@ def _manifest(raw: dict[str, Any], pack_id: str, catalog: dict[str, Any], errors
         _err(errors, "R-MANIFEST-02", "literals and booleans must be strings")
     elif set(literals) & set(booleans):
         _err(errors, "R-MANIFEST-02", "literals and booleans overlap")
+    optional = graph.get("optional_booleans") or []
+    if optional and (
+        not isinstance(optional, list) or not all(isinstance(item, str) for item in optional)
+    ):
+        _err(errors, "R-MANIFEST-02", "optional_booleans must be a list of strings")
+        optional = []
+    elif set(optional) & (set(literals) | set(booleans)):
+        _err(errors, "R-MANIFEST-02", "optional_booleans overlap literals or booleans")
+    for key in ("id_aliases", "exclude_keys"):
+        value = graph.get(key)
+        if value not in (None, "") and (
+            not isinstance(value, list) or not all(isinstance(item, str) for item in value)
+        ):
+            _err(errors, "R-MANIFEST-02", f"{key} must be a list of strings")
+    fallbacks = graph.get("source_fallbacks")
+    if fallbacks not in (None, ""):
+        if not isinstance(fallbacks, list):
+            _err(errors, "R-MANIFEST-02", "source_fallbacks must be a list")
+        else:
+            for entry in fallbacks:
+                if not isinstance(entry, dict) or not str(entry.get("name") or "").strip():
+                    _err(errors, "R-MANIFEST-02", "source_fallbacks entries need a name")
+                    continue
+                paths = entry.get("from")
+                if not isinstance(paths, list) or not all(isinstance(item, str) for item in paths):
+                    _err(errors, "R-MANIFEST-02", "source_fallbacks from must be a string list")
+                if str(entry.get("coerce") or "") not in {"id_str", "optional_bool"}:
+                    _err(errors, "R-MANIFEST-02", "source_fallbacks coerce must be id_str or optional_bool")
+    for key, required in (("derived_cel", ("name", "cel")), ("invariants", ("id", "cel"))):
+        rows = graph.get(key)
+        if rows in (None, ""):
+            continue
+        if not isinstance(rows, list):
+            _err(errors, "R-MANIFEST-02", f"{key} must be a list")
+            continue
+        for entry in rows:
+            if not isinstance(entry, dict) or any(not str(entry.get(field) or "").strip() for field in required):
+                _err(errors, "R-MANIFEST-02", f"{key} entries need {' and '.join(required)}")
     intake = raw.get("intake") or {}
     reads = catalog.get("reads") or {}
     for key in ("spine_label", "signals_label"):
@@ -168,7 +214,7 @@ def _catalog(raw: dict[str, Any], catalog: dict[str, Any], root: Path, errors: l
                 if not allowed:
                     _err(errors, "R-CAT-03", f"{label} is not a catalog write")
             if section == "reads" and label == spine_label and spec.get("sql") and builder == "generic":
-                if spec.get("shape") != "generic_spine":
+                if spec.get("shape") not in {"generic_spine", "fnol_spine"}:
                     _err(errors, "R-CAT-04", "generic sql spine requires shape generic_spine")
             fixture = spec.get("fixture")
             if fixture:
@@ -291,7 +337,9 @@ def _unhit(root: Path, pack, playbook: dict[str, Any], warnings: list[dict[str, 
         return
     from entry_ops_core.graph.case_json import build_pack_case
     from entry_ops_core.graph.route_claim import route_claim
+    from entry_ops_core.ontology_sync import load_cel_field_specs
 
+    field_specs = load_cel_field_specs(root, pack)
     hit: set[str] = set()
     for path in sorted(spine_dir.glob("*.json"))[:12]:
         signals = signal_dir / path.name
@@ -303,8 +351,14 @@ def _unhit(root: Path, pack, playbook: dict[str, Any], warnings: list[dict[str, 
                 pack=pack,
                 spine=json.loads(path.read_text(encoding="utf-8")),
                 signals=json.loads(signals.read_text(encoding="utf-8")),
+                field_specs=field_specs,
             )
-            decision = route_claim(case, path.stem, playbook_path=pack.playbook_path)
+            decision = route_claim(
+                case,
+                path.stem,
+                playbook_path=pack.playbook_path,
+                field_specs=field_specs,
+            )
         except Exception:
             continue
         for check in decision.get("checks") or []:
@@ -358,7 +412,14 @@ def _cel(
     known = set(_BUILTINS)
     known.update(str(name) for name in (pack.graph.get("literals") or []))
     known.update(str(name) for name in (pack.graph.get("booleans") or []))
+    known.update(str(name) for name in (pack.graph.get("optional_booleans") or []))
     known.update(str(name) for name in fields)
+    for entry in pack.graph.get("source_fallbacks") or []:
+        if isinstance(entry, dict) and entry.get("name"):
+            known.add(str(entry["name"]))
+    for entry in pack.graph.get("derived_cel") or []:
+        if isinstance(entry, dict) and entry.get("name"):
+            known.add(str(entry["name"]))
     known.update(get_allowed_checkpoints(playbook).keys())
     known.add("checkpoints")
     types = {str(name): str(spec.get("type") or "") for name, spec in fields.items() if isinstance(spec, dict)}

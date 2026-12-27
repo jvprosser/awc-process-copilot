@@ -8,6 +8,7 @@ from pathlib import Path
 from entry_ops_core.graph.build_case_graph import build_case_graph
 from entry_ops_core.graph.route_claim import route_claim
 from entry_ops_core.graph.validate_graph import validate_claim_graph
+from entry_ops_core.ontology_sync import load_cel_field_specs
 from entry_ops_core.pack import load_pack
 
 REPO = Path(__file__).resolve().parents[3]
@@ -28,8 +29,10 @@ def _route_case(monkeypatch, case_id: str, signals: dict | None = None):
         spine=_payload("get_submission_spine", case_id),
         signals=signals if signals is not None else _payload("get_submission_routing_signals", case_id),
     )
-    report = validate_claim_graph(graph, case_id)
-    decision = route_claim(graph, case_id)
+    report = validate_claim_graph(graph, case_id, pack=pack)
+    decision = route_claim(
+        graph, case_id, field_specs=load_cel_field_specs(UW, pack)
+    )
     return report, decision
 
 
@@ -93,7 +96,7 @@ def test_low_ocr_confidence_routes_before_class_knockout(monkeypatch):
     assert "Elena" in graph["low_ocr_spans"]
     assert "55.28" in graph["low_ocr_spans"]
     assert "Vance" in graph["low_ocr_spans"]
-    decision = route_claim(graph, "9100")
+    decision = route_claim(graph, "9100", field_specs=load_cel_field_specs(UW, load_pack(UW)))
     assert decision["next_step"] == "RESOLVE_DOCUMENT_EXCEPTIONS"
     assert decision["coworker"] == "Underwriting Review Agent"
     assert decision["write"] == "write_audit_event"
@@ -135,7 +138,7 @@ def test_rental_worksheet_mismatch_routes_before_class_knockout(monkeypatch):
         signals=signals,
     )
     assert "business income schedule" in graph["rental_review_detail"]
-    decision = route_claim(graph, "9100")
+    decision = route_claim(graph, "9100", field_specs=load_cel_field_specs(UW, load_pack(UW)))
     assert decision["next_step"] == "RESOLVE_DOCUMENT_EXCEPTIONS"
     assert decision["exceptions"][0]["next_step"] == "RESOLVE_RENTAL_VALUE_WORKSHEET"
     assert "business income schedule" in decision["exceptions"][0]["fields"]["rental_review_detail"]
@@ -167,7 +170,7 @@ def test_four_point_aluminum_routes_before_class_knockout(monkeypatch):
         signals=signals,
     )
     assert "aluminum" in graph["four_point_review_detail"]
-    decision = route_claim(graph, "9100")
+    decision = route_claim(graph, "9100", field_specs=load_cel_field_specs(UW, load_pack(UW)))
     assert decision["next_step"] == "RESOLVE_DOCUMENT_EXCEPTIONS"
     assert decision["exceptions"][0]["next_step"] == "RESOLVE_FOUR_POINT_INSPECTION"
     assert "aluminum" in decision["exceptions"][0]["fields"]["four_point_review_detail"]
@@ -198,7 +201,7 @@ def test_unsigned_loss_run_routes_before_class_knockout(monkeypatch):
         signals=signals,
     )
     assert "authorized signature" in graph["loss_run_review_detail"]
-    decision = route_claim(graph, "9100")
+    decision = route_claim(graph, "9100", field_specs=load_cel_field_specs(UW, load_pack(UW)))
     assert decision["next_step"] == "RESOLVE_DOCUMENT_EXCEPTIONS"
     assert decision["exceptions"][0]["next_step"] == "RESOLVE_LOSS_RUN"
     assert "authorized signature" in decision["exceptions"][0]["fields"]["loss_run_review_detail"]
@@ -229,7 +232,7 @@ def test_large_loss_invoice_routes_before_class_knockout(monkeypatch):
         signals=signals,
     )
     assert "invoice total" in graph["large_loss_review_detail"]
-    decision = route_claim(graph, "9100")
+    decision = route_claim(graph, "9100", field_specs=load_cel_field_specs(UW, load_pack(UW)))
     assert decision["next_step"] == "RESOLVE_DOCUMENT_EXCEPTIONS"
     assert decision["exceptions"][0]["next_step"] == "RESOLVE_LARGE_LOSS_NARRATIVE"
     assert "invoice total" in decision["exceptions"][0]["fields"]["large_loss_review_detail"]
@@ -260,7 +263,7 @@ def test_tenant_roster_mismatch_routes_before_class_knockout(monkeypatch):
         signals=signals,
     )
     assert "rent roll" in graph["tenant_roster_review_detail"]
-    decision = route_claim(graph, "9100")
+    decision = route_claim(graph, "9100", field_specs=load_cel_field_specs(UW, load_pack(UW)))
     assert decision["next_step"] == "RESOLVE_DOCUMENT_EXCEPTIONS"
     assert decision["exceptions"][0]["next_step"] == "RESOLVE_TENANT_ROSTER"
     assert "rent roll" in decision["exceptions"][0]["fields"]["tenant_roster_review_detail"]

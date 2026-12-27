@@ -1,0 +1,8 @@
+{
+  "claim_id": 999200,
+  "database": "car_insurance_claims",
+  "incident_report_number": null,
+  "last_sms": null,
+  "police_reports": [],
+  "fault_determinations": []
+}

@@ -44,5 +44,5 @@ LEFT JOIN "{catalog}"."{schema}".policy_coverage pc
  AND pc.coverage_id = cov.coverage_id
  AND pc.is_active = TRUE
  AND pc.expiration_date IS NULL
-WHERE f.fnol_id = ?
+WHERE f.fnol_id = CAST(? AS BIGINT)
 LIMIT 1

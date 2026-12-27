@@ -1,6 +1,6 @@
 # Named-query catalog (claims)
 
-Allow-listed Trino behind `entry-ops-mcp`. Specialists call `run_named_query` or `run_named_write` with a **label**. Labels are not MCP tools. Free SQL is not registered.
+Allow-listed Trino behind `entry-ops-mcp`. Specialists call `run_named_query` or `run_named_write` with a **label**. Labels are not MCP tools. Free SQL is not registered. On claims, the orchestrator may call `query_view_for_question`, which runs one allow-listed specialist view for a factual question and does not expose spine or routing-signals labels.
 
 Source of truth: `packs/claims/catalog/catalog.yaml` and the handlers in `packs/claims/handlers/`. The SQL below is a snapshot of the claims statements. Live `sql:` files are under `packs/claims/catalog/sql/` and `packs/fnol/catalog/sql/`. Distributions are `packs/retirement_distributions/catalog/`, not this file.
 

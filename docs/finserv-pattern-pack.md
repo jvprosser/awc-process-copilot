@@ -1,6 +1,6 @@
 # Finserv pattern packs
 
-Retirement distributions and rollovers use the same control plane as claims. The orchestrator calls `intake_and_route`. The playbook chooses the lane. A specialist calls `run_named_query` and `run_named_write`.
+Retirement distributions and rollovers use the same control plane as claims. The orchestrator calls `intake_and_route` for a named id. These packs have no `view_qa_exemplars`, so `query_view_for_question` returns `supported: false`. The playbook chooses the lane. A specialist calls `run_named_query` and `run_named_write`.
 
 The server is `entry-ops-mcp` for every pack. Distributions use Trino schema `retirement_distributions`. Rollovers are `package: fixtures` and do not open Trino. The bundle is `agent_bundles/finserv-copilot`.
 

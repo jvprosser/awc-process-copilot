@@ -59,3 +59,38 @@ exemplars:
   - id: U09
     label: REVIEW
     text: Hold this submission for a human underwriter. It is not a knockout and not a clean bind.
+view_qa_threshold: 0.50
+view_qa_margin: 0.03
+view_qa_exemplars:
+  INTAKE_VIEW_QA:
+    view_label: get_intake_view
+    strip_fields:
+      - applicant_tax_id
+    phrases:
+      - what is the NAICS code or producer ID
+      - submission number or submission status code
+      - decline reason code decline ID or why was the submission declined
+      - OFAC sanctions match flag or is an underwriter assigned on intake
+      - claims count in 36 months total incurred 36m or open loss in past 36 months
+  RISK_ENGINEERING_VIEW_QA:
+    view_label: get_risk_engineering_view
+    phrases:
+      - does the submission have a risk engineering survey on file or what is the survey age in months
+      - has the property inspection been completed
+      - does the building have sprinklers or what is the fire protection class
+      - was electrical wiring updated or what is the building square footage
+      - what is the wind tier or recent CAT model run
+  RATING_VIEW_QA:
+    view_label: get_rating_view
+    phrases:
+      - what is the financial score on the rating view
+      - applicant financial score for rating
+      - what is the building construction type frame or masonry and year built
+      - rating view financial score construction type and year built
+  SENIOR_UW_VIEW_QA:
+    view_label: get_senior_uw_referral_context
+    phrases:
+      - what is the total insured value TIV
+      - what flood zone is the property in or is it in a flood plain
+      - what is the financial stability tier and prior claims count
+      - senior underwriter referral context line of business and class code

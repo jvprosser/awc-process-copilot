@@ -4,13 +4,48 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from entry_ops_core.graph.build_claim_graph import build_claim_graph
-from entry_ops_core.graph.route_claim import route_claim
-from entry_ops_core.graph.validate_graph import validate_claim_graph
+from entry_ops_core.graph.build_claim_graph import build_claim_graph as _build_claim_graph
+from entry_ops_core.graph.route_claim import route_claim as _route_claim
+from entry_ops_core.graph.validate_graph import validate_claim_graph as _validate_claim_graph
+from entry_ops_core.ontology_sync import load_cel_field_specs
+from entry_ops_core.pack import load_pack
 
-FNOL_PLAYBOOK = (
-    Path(__file__).resolve().parents[3] / "packs" / "fnol" / "playbook" / "playbook.yaml"
-)
+REPO = Path(__file__).resolve().parents[3]
+CLAIMS_ROOT = REPO / "packs" / "claims"
+FNOL_ROOT = REPO / "packs" / "fnol"
+CLAIMS_PACK = load_pack(CLAIMS_ROOT)
+FNOL_PACK = load_pack(FNOL_ROOT)
+CLAIMS_SPECS = load_cel_field_specs(CLAIMS_ROOT, CLAIMS_PACK)
+FNOL_SPECS = load_cel_field_specs(FNOL_ROOT, FNOL_PACK)
+FNOL_PLAYBOOK = FNOL_ROOT / "playbook" / "playbook.yaml"
+
+
+def _is_fnol_spine(spine) -> bool:
+    if not isinstance(spine, dict):
+        return False
+    inner = spine.get("spine") if isinstance(spine.get("spine"), dict) else spine
+    return inner.get("fnol_id") is not None
+
+
+def build_claim_graph(claim_id, *, spine=None, signals=None):
+    pack = FNOL_PACK if _is_fnol_spine(spine) else CLAIMS_PACK
+    root = FNOL_ROOT if pack is FNOL_PACK else CLAIMS_ROOT
+    return _build_claim_graph(
+        claim_id, spine=spine, signals=signals, pack=pack, pack_root=root
+    )
+
+
+def validate_claim_graph(case, claim_id):
+    pack = FNOL_PACK if case.get("fnol_exists") is True or case.get("fnol_id") else CLAIMS_PACK
+    return _validate_claim_graph(case, claim_id, pack=pack)
+
+
+def route_claim(case, claim_id, *, playbook_path=None, field_specs=None):
+    if field_specs is None:
+        field_specs = FNOL_SPECS if playbook_path == FNOL_PLAYBOOK else CLAIMS_SPECS
+    return _route_claim(
+        case, claim_id, playbook_path=playbook_path, field_specs=field_specs
+    )
 
 
 def _spine_401() -> dict:
@@ -633,6 +668,7 @@ def test_route_pd_lane():
             "has_fault_determination": True,
         },
     )
+    assert case["coverage_type_codes"] == ["COLLISION"]
     decision = route_claim(case, 401)
     assert decision["next_step"] == "PdClaimsReview"
     assert decision["lane"] == "PD"

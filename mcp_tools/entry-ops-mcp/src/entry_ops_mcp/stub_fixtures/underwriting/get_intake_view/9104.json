@@ -1,0 +1,26 @@
+{
+  "claim_id": 9104,
+  "case_id": 9104,
+  "submission_id": 9104,
+  "database": "underwriting",
+  "intake": {
+    "submission_number": "SUB-9104",
+    "submission_status_code": "OPEN",
+    "producer_id": "PRD-100",
+    "applicant_tax_id": "91-0910004",
+    "line_of_business": "COMMERCIAL_PROPERTY",
+    "class_code": "5411",
+    "naics_code": "541110",
+    "has_underwriter": true,
+    "has_ofac_match": false,
+    "claims_count_36m": 0,
+    "total_incurred_36m": 0,
+    "has_open_loss_past_36m": false,
+    "inspection_completed": true,
+    "has_survey_on_file": false,
+    "decline_id": null,
+    "reason_code": null,
+    "decline_run_id": null,
+    "decline_created_at": null
+  }
+}

@@ -1,6 +1,6 @@
-# WAIVE precedent demo (claims 411, 412, 413)
+# PURSUE precedent demo (claims 411, 412, 413)
 
-Three new collision claims, each built so `intake_and_route` stops on **R4.1a** `RequestSubroDecision`. All three read the same Team Precedent file, `packs/claims/precedents/subro_waiver_approved.md`. That file is not a Trino table. `get_checkpoint_precedent` returns it for every claim. The `waive-1` / `WAIVE` bullet is the shared precedent.
+Three new collision claims, each built so `intake_and_route` stops on **R4.1a** `RequestSubroDecision`. All three read the same Team Precedent file, `packs/claims/precedents/subro_waiver_approved.md`. That file is not a Trino table. On the R4.1a route, `intake_and_route` attaches that markdown as `checkpoint_precedent`. `get_checkpoint_precedent` remains registered as a read-only tool and returns the same file. The `pursue-1` / `PURSUE` bullet is the shared precedent.
 
 Lake SQL is Trino ANSI against `"iceberg-base"."car_insurance_claims"`. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
 
@@ -10,7 +10,7 @@ Chat the **Orchestrator** as a claims handler. One sentence and a claim id. Do n
 
 | Claim | Number | Net recoverable | User says | Expect |
 |---|---|---|---|---|
-| 411 | CLM-2025-000411 | $720.00 | Process claim 411. | `RequestSubroDecision` / Subrogation Agent. Same WAIVE precedent. |
+| 411 | CLM-2025-000411 | $720.00 | Process claim 411. | `RequestSubroDecision` / Subrogation Agent. Same PURSUE precedent. |
 | 412 | CLM-2025-000412 | $720.00 | Process claim 412. | Same route and the same precedent text. |
 | 413 | CLM-2025-000413 | $720.00 | Process claim 413. | Same route and the same precedent text. |
 
@@ -24,10 +24,9 @@ Reply `WAIVE` on any of them. Under `$1,000`, a waive with no reason goes to **R
 
 `packs/claims/precedents/subro_waiver_approved.md` already contains:
 
-- **pursue-1** `PURSUE`
-- **waive-1** `WAIVE` — recovery is below the pursuit line
+- **pursue-1** `PURSUE` (3 citations, adjuster, 2026-12-17T18:00:00Z to 2026-12-17T18:10:00Z): repeat adverse carrier
 
-On `RequestSubroDecision` the specialist calls `get_checkpoint_precedent(pack_id="claims", checkpoint_key="subro_waiver_approved")` and shows a short **Team Precedent** summary. Say it is informational only. The same markdown is returned for 411, 412, and 413.
+On `RequestSubroDecision`, `intake_and_route` attaches `checkpoint_precedent` directly on the R4.1a route payload. The Orchestrator starts the checkpoint block with the exact heading `**Team Precedent (informational only)**` immediately above that verbatim bullet. `get_checkpoint_precedent(pack_id="claims", checkpoint_key="subro_waiver_approved")` remains registered as a read-only tool and returns the same markdown for 411, 412, and 413.
 
 ---
 
@@ -187,7 +186,7 @@ Use a new orchestrator turn for each claim.
 2. `Process claim 412.`
 3. `Process claim 413.`
 
-Each turn expects `RequestSubroDecision`, coworker **Subrogation Agent**, checkpoint `subro_waiver_approved`, allowed values `PURSUE` and `WAIVE`, and net recoverable `$720.00`. The **Team Precedent** block must include the same `waive-1` / `WAIVE` line on all three. The specialist does not call `record_audit_event` on this step.
+Each turn expects `RequestSubroDecision`, coworker **Subrogation Agent**, checkpoint `subro_waiver_approved`, allowed values `PURSUE` and `WAIVE`, and net recoverable `$720.00`. `intake_and_route` attaches `checkpoint_precedent` on that route. The checkpoint block must start with the exact heading `**Team Precedent (informational only)**` and the verbatim line `- **pursue-1** `PURSUE` (3 citations, adjuster, 2026-12-17T18:00:00Z to 2026-12-17T18:10:00Z): repeat adverse carrier` on all three. The specialist does not call `record_audit_event` on this step.
 
 To accept the precedent and waive, reply on that claim:
 

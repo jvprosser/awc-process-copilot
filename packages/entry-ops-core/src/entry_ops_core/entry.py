@@ -12,11 +12,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from entry_ops_core.graph.case_json import build_claim_graph, build_fnol_case
-from entry_ops_core.graph.build_case_graph import build_case_graph
+from entry_ops_core.graph.case_json import build_pack_case
 from entry_ops_core.graph.route_claim import route_claim
 from entry_ops_core.graph.validate_graph import validate_claim_graph
-from entry_ops_core.ontology_sync import load_cel_field_types
+from entry_ops_core.ontology_sync import load_cel_field_specs
 from entry_ops_core.pack import load_pack
 from entry_ops_core.paths import _walk_repo
 from entry_ops_core.pre_router.route_text import route_unstructured
@@ -104,14 +103,15 @@ def build_entry_graph(
     pack = load_pack(pack_root)
     spine = _read_json(spine_json)
     signals = _read_json(signals_json)
-    builder = str(pack.graph.get("builder") or "generic")
+    field_specs = load_cel_field_specs(pack_root, pack)
     with _use_pack(pack_root):
-        if builder == "fnol":
-            case = build_fnol_case(entry_id, spine=spine, signals=signals)
-        elif builder == "triangle":
-            case = build_claim_graph(entry_id, spine=spine, signals=signals)
-        else:
-            case = build_case_graph(entry_id, pack=pack, spine=spine, signals=signals)
+        case = build_pack_case(
+            entry_id,
+            pack=pack,
+            spine=spine,
+            signals=signals,
+            field_specs=field_specs,
+        )
     case["pack_id"] = pack_id
     case["entry_type"] = entry_type
     case["entry_id"] = str(entry_id)
@@ -143,9 +143,10 @@ def validate_entry_graph(
     entry_json: Any = None,
 ) -> dict[str, Any]:
     pack_root = resolve_pack(pack_id)
+    pack = load_pack(pack_root)
     case = _load_case(pack_id, entry_id, entry_json)
     with _use_pack(pack_root):
-        report = validate_claim_graph(case, entry_id)
+        report = validate_claim_graph(case, entry_id, pack=pack)
     report["pack_id"] = pack_id
     report["entry_id"] = str(entry_id)
     report["valid"] = bool(report.get("passed"))
@@ -161,10 +162,10 @@ def route_entry(
     pack = load_pack(pack_root)
     case = _load_case(pack_id, entry_id, entry_json)
     playbook = pack_root / "playbook" / "playbook.yaml"
-    field_types = load_cel_field_types(pack_root, pack)
+    field_specs = load_cel_field_specs(pack_root, pack)
     with _use_pack(pack_root):
         decision = route_claim(
-            case, entry_id, playbook_path=playbook, field_types=field_types
+            case, entry_id, playbook_path=playbook, field_specs=field_specs
         )
     decision["pack_id"] = pack_id
     decision["entry_id"] = str(entry_id)

@@ -8,8 +8,15 @@ from pathlib import Path
 import yaml
 
 from entry_ops_core.graph.cel_rules import compile_cel, eval_cel, flatten_case
+from entry_ops_core.ontology_sync import load_cel_field_specs
+from entry_ops_core.pack import load_pack
 
 REPO = Path(__file__).resolve().parents[3]
+CLAIMS_SPECS = load_cel_field_specs(REPO / "packs" / "claims", load_pack(REPO / "packs" / "claims"))
+DIST_SPECS = load_cel_field_specs(
+    REPO / "packs" / "retirement_distributions",
+    load_pack(REPO / "packs" / "retirement_distributions"),
+)
 PLAYBOOKS = [
     REPO / "packs" / "claims" / "playbook" / "playbook.yaml",
     REPO / "packs" / "fnol" / "playbook" / "playbook.yaml",
@@ -27,13 +34,13 @@ _R24 = (
 
 
 def test_hardship_category_cel():
-    assert eval_cel(_R24, {"distribution_type_code": "HARDSHIP", "hardship_category": "VACATION"})
-    assert eval_cel(_R24, {"distribution_type_code": "HARDSHIP", "hardship_category": "MEDICAL"}) is False
-    assert eval_cel(_R24, {"distribution_type_code": "TERMINATION", "hardship_category": "VACATION"}) is False
+    assert eval_cel(_R24, {"distribution_type_code": "HARDSHIP", "hardship_category": "VACATION"}, field_specs=DIST_SPECS)
+    assert eval_cel(_R24, {"distribution_type_code": "HARDSHIP", "hardship_category": "MEDICAL"}, field_specs=DIST_SPECS) is False
+    assert eval_cel(_R24, {"distribution_type_code": "TERMINATION", "hardship_category": "VACATION"}, field_specs=DIST_SPECS) is False
 
 
 def test_flatten_defaults_pending_court_orders():
-    flat = flatten_case({"case_exists": True})
+    flat = flatten_case({"case_exists": True}, DIST_SPECS)
     assert flat["pending_court_orders"] == []
     assert flat["hardship_category"] == ""
     assert flat["requested_amount"] == 0
@@ -44,6 +51,7 @@ def test_exists_on_missing_coverage_list_is_false():
     assert eval_cel(
         'coverage_type_codes.exists(c, c == "COLLISION")',
         {"claim_exists": True},
+        field_specs=CLAIMS_SPECS,
     ) is False
 
 
@@ -52,10 +60,12 @@ def test_flatten_lifts_nested_signals():
         "has_police_report": False,
         "signals": {"has_incident_report_number": True, "incident_report_number": "SPD-1"},
     }
-    flat = flatten_case(case)
+    flat = flatten_case(case, CLAIMS_SPECS)
     assert flat["has_incident_report_number"] is True
     assert eval_cel(
-        "has_police_report == false && has_incident_report_number == true", case
+        "has_police_report == false && has_incident_report_number == true",
+        case,
+        field_specs=CLAIMS_SPECS,
     )
 
 
@@ -74,6 +84,7 @@ def test_discovery_aging_cel_uses_eval_date():
             "filed_date": "2025-08-01",
             "closed_date": "",
         },
+        field_specs=CLAIMS_SPECS,
     ) is True
     assert eval_cel(
         expr,
@@ -83,6 +94,7 @@ def test_discovery_aging_cel_uses_eval_date():
             "filed_date": date.today().isoformat(),
             "closed_date": "",
         },
+        field_specs=CLAIMS_SPECS,
     ) is False
 
 
@@ -99,10 +111,12 @@ def test_operator_exists_cel():
     assert eval_cel(
         "insured_operators.exists(d, d.impairment_suspected_indicator == true)",
         {"insured_operators": ops},
+        field_specs=CLAIMS_SPECS,
     )
     assert eval_cel(
         "insured_operators.exists(d, d.was_cited_indicator == true)",
         {"insured_operators": ops},
+        field_specs=CLAIMS_SPECS,
     ) is False
     for path in PLAYBOOKS:
         playbook = yaml.safe_load(path.read_text(encoding="utf-8"))

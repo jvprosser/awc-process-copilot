@@ -227,9 +227,11 @@ def _bind_params(catalog: dict[str, Any], spec: dict[str, Any], params: dict[str
         raise ValueError("unknown params: " + ", ".join(sorted(extra)))
     if bound.get("database") not in (None, "") and not _IDENT.match(str(bound["database"])):
         raise ValueError("invalid database")
-    for key in ("claim_id", "party_id", "submission_id"):
+    for key in ("claim_id", "submission_id"):
         if key in bound and key in allowed:
             bound[key] = _coerce_id(bound[key])
+    if "party_id" in bound and "party_id" in allowed:
+        bound["party_id"] = _parse_party_id(bound["party_id"])
     if "fnol_id" in bound and "fnol_id" in allowed:
         bound["fnol_id"] = str(_parse_fnol_id(bound["fnol_id"]))
     if "run_id" in bound:
@@ -242,6 +244,13 @@ def _coerce_id(value: Any) -> str:
     if text.isdigit():
         return str(int(text))
     return text
+
+
+def _parse_party_id(value: Any) -> int:
+    text = str(value).strip()
+    if not text.isdigit():
+        raise ValueError("party_id must be a numeric id")
+    return int(text)
 
 
 def _parse_fnol_id(value: Any) -> int:

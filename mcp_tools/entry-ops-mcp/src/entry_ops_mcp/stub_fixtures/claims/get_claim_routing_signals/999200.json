@@ -1,0 +1,19 @@
+{
+  "claim_id": 999200,
+  "signals": {
+    "has_subrogation_case": false,
+    "has_police_report": false,
+    "has_fault_determination": false,
+    "incident_report_number": "",
+    "has_incident_report_number": false,
+    "has_collect_incident_sms": false,
+    "paid_loss_amount": 600.0,
+    "deductible_amount": 250.0,
+    "adverse_fault_percent": 50.0,
+    "fault_basis_code": "POLICE_REPORT",
+    "checkpoints": {}
+  },
+  "injury_ids": [],
+  "offers": [],
+  "insured_operators": []
+}

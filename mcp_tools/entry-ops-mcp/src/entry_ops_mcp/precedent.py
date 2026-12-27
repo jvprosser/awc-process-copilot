@@ -8,7 +8,7 @@ from entry_ops_core.checkpoints import get_allowed_checkpoints
 from entry_ops_core.entry import resolve_pack
 
 
-def get_checkpoint_precedent(pack_id: str, checkpoint_key: str) -> dict[str, Any]:
+def read_checkpoint_precedent(pack_id: str, checkpoint_key: str) -> dict[str, Any]:
     """Return the reviewed markdown for one declared checkpoint, if it exists."""
     pack = str(pack_id or "").strip()
     key = str(checkpoint_key or "").strip()
@@ -42,3 +42,6 @@ def get_checkpoint_precedent(pack_id: str, checkpoint_key: str) -> dict[str, Any
         "checkpoint_key": key,
         "precedent_markdown": target.read_text(encoding="utf-8"),
     }
+
+
+get_checkpoint_precedent = read_checkpoint_precedent

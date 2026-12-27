@@ -21,7 +21,7 @@ packs/loan_underwriting/
 │       └── list_underwriter_open_loans.sql
 ├── handlers/                        # Optional: pack-local Python handlers (lazy-loaded on call)
 │   └── loan_handlers.py
-├── exemplars.yaml                   # Optional: TF-IDF cosine exemplars for unstructured NL pre-routing
+├── exemplars.yaml                   # Optional: TF-IDF cosine exemplars for unstructured NL pre-routing and, when needed, view Q&A
 ├── templates.yaml                   # Optional: message/letter templates read by render_claim_message
 └── fixtures/                        # Optional: offline pytest goldens (or runtime data if package: fixtures)
 
@@ -341,7 +341,7 @@ Playbook invariants:
 
 ## 5. Optional Pack Files
 
-* **`exemplars.yaml`:** Add TF-IDF cosine exemplars if users will send unstructured natural-language prompts without an `entry_id`. If omitted, `pre_route_text` returns `{"needs_llm": true, "reason": "no_exemplars_for_pack"}`.
+* **`exemplars.yaml`:** Add TF-IDF cosine exemplars if users will send unstructured natural-language prompts without an `entry_id`. If omitted, `pre_route_text` returns `{"needs_llm": true, "reason": "no_exemplars_for_pack"}`. Optional `view_qa_exemplars`, `view_qa_threshold`, and `view_qa_margin` enable `query_view_for_question` for named-id factual questions. Without those keys the tool returns `supported: false`. `pre_route_text` ignores the `view_qa_*` keys. Each view Q&A intent names one allow-listed read `view_label`. Spine, routing-signals, queue, `get_schema`, and `list_low_confidence_fields` are blocked.
 * **`templates.yaml`:** Read by `render_claim_message` for the active pack when generating templated messages. (`save_entry_artifact` writes the text already passed by the caller and does not render `templates.yaml`.)
 
 ---
@@ -368,7 +368,7 @@ Attach `loan_underwriting` to an existing bundle (e.g., `agent_bundles/underwrit
 | `agents/<specialist>.md` | One file per distinct playbook `coworker:` string (`credit-analyst.md`, `collateral-specialist.md`, `loan-review-agent.md`) matching the exact `name` in frontmatter. Name each specialist's permitted `run_named_query` and `run_named_write` labels explicitly in its prompt. For `parallel_lanes`, define **Mode A** (blocking: execute write) and **Mode B** (parallel lane: read-and-propose only, no `run_named_write`).
 
  |
-| `AGENTS.md` | Keep Orchestrator tools narrowed to `intake_and_route`, `record_checkpoint_and_route`, `pre_route_text`, and `list_open_entries`. Document `pack_id="loan_underwriting"`, `entry_type="loan_application"`, parallel fan-out/merge (if using `parallel_lanes`), and HITL checkpoint reply handling.
+| `AGENTS.md` | Keep Orchestrator tools narrowed to `intake_and_route`, `record_checkpoint_and_route`, `pre_route_text`, and `list_open_entries`. Add `query_view_for_question` only when the pack ships `view_qa_exemplars`. Document `pack_id="loan_underwriting"`, `entry_type="loan_application"`, parallel fan-out/merge (if using `parallel_lanes`), and HITL checkpoint reply handling. |
 
  |
 | `config.json` | Set `specVersion: "1.2.0"`, literal Trino hostname in `egressRules`, `allow` for read/intake tools, and `ask` for `record_checkpoint_and_route` and `run_named_write`.

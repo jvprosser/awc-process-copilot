@@ -1,6 +1,6 @@
 # Architecture and patterns
 
-High-level view for data engineers. This stack routes operational cases (auto claims, FNOL, retirement distributions and rollovers, and underwriting submissions) on Cloudera: Iceberg via Trino, a Git-reviewed JSON case schema + YAML playbook, and one MCP server, `entry-ops-mcp`. The LLM is the NL front door. It is not the rules engine.
+High-level view for data engineers. This stack routes operational cases (auto claims, FNOL, retirement distributions and rollovers, and underwriting submissions) on Cloudera: Iceberg via Trino, a Git-reviewed JSON case schema + YAML playbook, and one MCP server, `entry-ops-mcp`. On claims and underwriting, a named factual question can also load one allow-listed specialist view. The LLM is the NL front door. It is not the rules engine.
 
 Related: [unified tool surface](adr/Unified%20Tool%20Surface%20LangGraph.md), [finserv packs](finserv-pattern-pack.md), [probe/action test prompts](probe-action-tests.md).
 
@@ -20,13 +20,15 @@ Atlas (deferred) would answer “what *is* this table/column in the ontology?”
 
 ```text
 User
-  └─ Orchestrator          intake_and_route, record_checkpoint_and_route, pre_route_text, list_open_entries
+  └─ Orchestrator          intake_and_route, record_checkpoint_and_route, pre_route_text,
+                           query_view_for_question (claims-copilot, underwriting-copilot),
+                           list_open_entries
        └─ Specialist       run_named_query, record_audit_event, run_named_write, save_entry_artifact
 ```
 
-One process, `mcp_tools/entry-ops-mcp`, serves every pack. `intake_and_route` reads the spine and routing signals, builds the case, validates it, and routes it. The model does not see the lake rows. Specialists call catalog labels. They do not build or route.
+One process, `mcp_tools/entry-ops-mcp`, serves every pack. `intake_and_route` reads the spine and routing signals, builds the case, validates it, and routes it. The model does not see the lake rows on that path. Specialists call catalog labels. They do not build or route. On `claims` and `underwriting`, a pure factual question about a named id uses `query_view_for_question`. That tool returns the matched specialist view after stripping blocked fields. It does not route, write, or return the spine.
 
-**Structured intake** (user supplies an entry id):
+**Structured intake** (user supplies an entry id and asks to process, route, triage, status, or next step):
 
 1. Orchestrator calls `intake_and_route(pack_id, entry_type, entry_id)` once.
 2. That call runs the pack’s spine label, then its routing-signals label, then `build_entry_graph` → `validate_entry_graph` → `route_entry`.
@@ -34,11 +36,26 @@ One process, `mcp_tools/entry-ops-mcp`, serves every pack. `intake_and_route` re
 4. Orchestrator calls `task` only after that intake, or after `record_checkpoint_and_route`, returns a `coworker`. The `task` name is the sub-agent filename. If `coworker` is omitted and no checkpoint is open, it replies with `routing_summary`. Loading a skill does not select a subagent.
 5. The specialist may run one view label, then the playbook write. A playbook `write: write_audit_event` is `record_audit_event`. Domain writes stay on `run_named_write` (`create_litigation_task`, `create_pd_task`, `deny_claim`, `promote_audit_run`). `CollectIncidentReportNumber` saves an SMS artifact when `sms_written` is true. `WaitForIncidentNumber` audits only (SMS already sent). `RequestPoliceReport` writes the police-report letter on that step from the incident report number. Letters marked `letter_on_request` are saved only when the user asks. A specialist missing `entry_id` or `next_step` does not call a tool.
 
-Unstructured notes with no entry id go to `pre_route_text` (TF-IDF cosine). An entry id still wins. Cosine does not override playbook probes. An open checkpoint is answered with `record_checkpoint_and_route`, not a new intake.
+A named id with only a factual record question (`What happened in the accident on claim 401?`, `Does submission 9104 have a risk engineering survey on file?`) calls `query_view_for_question`. Process, status, and next-step turns (`What's the next step on claim 401?`, `Please process submission 9104.`) still call `intake_and_route`. A compound process-plus-question turn intakes first. An open checkpoint ends that turn. FNOL named ids always intake. Finserv packs have no `view_qa_exemplars`, so the Q&A tool returns `supported: false`.
+
+Unstructured notes with no entry id go to `pre_route_text` (TF-IDF cosine). Cosine on that tool does not override playbook probes. An open checkpoint is answered with `record_checkpoint_and_route`, not a new intake.
+
+## Pattern: read-only view Q&A
+
+`query_view_for_question(pack_id, entry_type, entry_id, question)` is read-only and idempotent. It scores `question` with TF-IDF cosine against `view_qa_exemplars` in `packs/<id>/exemplars.yaml`. `pre_route_text` ignores those keys. A hit below `view_qa_threshold` or inside `view_qa_margin` returns `needs_clarification`. A match runs `run_named_query` for the exemplar's allow-listed view label. The orchestrator prompt still does not call `run_named_query`.
+
+Blocked labels fail closed: pack spine, routing signals, queue, `get_schema`, and `list_low_confidence_fields`. Writes fail closed. Claims strips `to_phone` from `get_pd_view`. Underwriting strips `applicant_tax_id` from `get_intake_view`. The result includes `matched_intent`, `view_label`, `view_data`, `workflow_state_unchanged: true`, and `has_records`. A missing entry returns `ok: false`.
+
+| Pack | Intents | Threshold / margin |
+|---|---|---|
+| `claims` | `BI_VIEW_QA` → `get_bi_view`; `PD_VIEW_QA` → `get_pd_view`; `SUBRO_VIEW_QA` → `get_subrogation_view`; `LITIGATION_VIEW_QA` → `get_litigation_view`; `DENY_VIEW_QA` → `get_deny_view` | `0.22` / `0.03` |
+| `underwriting` | `INTAKE_VIEW_QA` → `get_intake_view`; `RISK_ENGINEERING_VIEW_QA` → `get_risk_engineering_view`; `RATING_VIEW_QA` → `get_rating_view`; `SENIOR_UW_VIEW_QA` → `get_senior_uw_referral_context` | `0.50` / `0.03` |
+
+A Q&A call does not change playbook state. After a claims Q&A on **999200**, `intake_and_route` still returns `CollectIncidentReportNumber`. After an underwriting Q&A on **9104**, intake still returns parallel lanes `P20` and `P30`.
 
 ## Pattern: allow-listed lake access (not free SQL)
 
-`entry-ops-mcp` registers `intake_and_route`, `record_checkpoint_and_route`, `pre_route_text`, `list_open_entries`, `run_named_query`, `get_checkpoint_precedent`, `record_audit_event`, `run_named_write`, and `save_entry_artifact`. `execute_query` is not registered. `run_named_write` rejects `record_checkpoint_input`, `write_audit_event`, and `append_agent_audit_event`. `get_checkpoint_precedent` is read-only and wired on the claims bundle only.
+`entry-ops-mcp` registers `intake_and_route`, `record_checkpoint_and_route`, `pre_route_text`, `query_view_for_question`, `list_open_entries`, `run_named_query`, `get_checkpoint_precedent`, `record_audit_event`, `run_named_write`, and `save_entry_artifact`. `execute_query` is not registered. `run_named_write` rejects `record_checkpoint_input`, `write_audit_event`, and `append_agent_audit_event`. `get_checkpoint_precedent` is read-only and wired on the claims bundle only. `query_view_for_question` is wired on `claims-copilot` and `underwriting-copilot`.
 
 The **catalog** is `packs/<pack_id>/catalog/catalog.yaml`. Each label has required/optional params and exactly one of a Python handler, one SQL file, or a fixture. Optional `handlers:` names the module. `package` is not an allow-list. `package: fixtures` is the only case that skips Trino. Agents pass `op` `list` or `query` to `run_named_query`, or a write label to `run_named_write`. Invented SQL or unknown labels fail closed.
 
@@ -114,11 +131,11 @@ Denial: CLOSED stays **approved** (Closeout). DENIED is the other terminal statu
 
 Pack files live in Git under `packs/<id>/` and are copied into each copilot bundle by `scripts/build_awc_bundles.py`. Session artifacts (`entry_{pack}_{id}_case.json`, letters, SMS) go to `ENTRY_SESSION_DIR`. They are not written back to Iceberg.
 
-`entry-ops-mcp` is one `uv` MCPB. Trino credentials (`knox_jwt`, `trino_host`, `trino_catalog`) are user config on that server. The orchestrator does not receive `run_named_query`, `record_audit_event`, `run_named_write`, or `get_checkpoint_precedent`. On the claims bundle, `record_checkpoint_and_route` is `allow`. Underwriting and finserv keep that tool on `ask`. `run_named_write` stays `ask` on every bundle.
+`entry-ops-mcp` is one `uv` MCPB. Trino credentials (`knox_jwt`, `trino_host`, `trino_catalog`) are user config on that server. The orchestrator prompt does not call `run_named_query`, `record_audit_event`, `run_named_write`, or `get_checkpoint_precedent`. Claims and underwriting orchestrators may call `query_view_for_question` for a named factual question. `record_checkpoint_and_route` and `run_named_write` are `allow` on the operational bundles. `send_email_message` and `send_sms_message` stay `ask`.
 
 ## Pattern: domain packs (same control plane)
 
-A **pack** swaps schema JSON, playbook, cosine exemplars, `catalog/catalog.yaml`, and (for rollovers) fixture JSON. Claims also ship `precedents/`. `intake_and_route` takes `pack_id` and `entry_type`. One server serves every pack. Handler modules load from `handlers:` on the catalog.
+A **pack** swaps schema JSON, playbook, cosine exemplars, `catalog/catalog.yaml`, and (for rollovers) fixture JSON. Claims also ship `precedents/`. Claims and underwriting exemplars also list `view_qa_exemplars`. `intake_and_route` and `query_view_for_question` take `pack_id` and `entry_type`. One server serves every pack. Handler modules load from `handlers:` on the catalog.
 
 | Pack | Bundle | Lake |
 |---|---|---|
@@ -131,7 +148,7 @@ A **pack** swaps schema JSON, playbook, cosine exemplars, `catalog/catalog.yaml`
 
 | Agent | Tools | Job |
 |---|---|---|
-| Orchestrator | `intake_and_route`, `record_checkpoint_and_route`, `pre_route_text`, `list_open_entries` | Intake or a checkpoint reply first, then `task` only when `coworker` is set. Underwriting may fan out one `task` per lane |
+| Orchestrator | `intake_and_route`, `record_checkpoint_and_route`, `pre_route_text`, `list_open_entries`; claims and underwriting also `query_view_for_question` | Process turns intake or answer a checkpoint first, then `task` only when `coworker` is set. A pure factual named-id question on claims or underwriting calls `query_view_for_question` and does not `task`. Underwriting may fan out one `task` per lane |
 | Specialist | `run_named_query`, `record_audit_event`, `run_named_write`, `save_entry_artifact` | One view (if mapped) + the playbook write. Subrogation also calls `get_checkpoint_precedent` on the waiver gate |
 
 `coworker` is the playbook label. The `task` tool uses the sub-agent filename in `agent_bundles/<bundle>/agents/`. Prompts for the three bundles are those files and each bundle's `AGENTS.md`.
@@ -186,7 +203,8 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 | `reason_probe_ids` | Probe ids evaluated this snapshot (audit / tests). Do not lead the chat with these. |
 | `allowed_tools` | Catalog labels the specialist may call. |
 | `terminal` | Router says this run is done (no further specialist). |
-| Structured intake | User supplied a case/claim id. Playbook probes win over cosine. |
+| Structured intake | User supplied a case/claim id and asked to process, route, triage, status, or next step. Playbook probes win over cosine. |
+| View Q&A | User named an id and asked only a factual record question. Claims and underwriting call `query_view_for_question`. FNOL and finserv do not. |
 
 **MCP / audit**
 
@@ -195,6 +213,7 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 | Named-query catalog | Allow-list in `packs/<id>/catalog/catalog.yaml`: label → params → handler, one SQL file, or a fixture. |
 | Label | Catalog key (`get_claim_spine`). Not a registered MCP tool. |
 | `run_named_query` | Read-only catalog call. `op` is `list` or `query`. |
+| `query_view_for_question` | Read-only MCP tool on claims and underwriting. Matches a factual question to one allow-listed view and returns `view_data`. Does not route or write. |
 | `run_named_write` | Destructive catalog call. Rejects `record_checkpoint_input`, `write_audit_event`, and `append_agent_audit_event`. |
 | `record_audit_event` | MCP tool. Inserts one `agent_run_audit` row. `allow`. Stub mode returns `{ok, stub: true}`. A fixture pack returns `{ok, fixture: true, mode: fixture}`. |
 | `get_checkpoint_precedent` | Read-only MCP tool on the claims bundle. Returns `packs/claims/precedents/<checkpoint_key>.md`. Advisory. Does not change CEL. |
@@ -217,10 +236,11 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 
 | Term | Meaning |
 |---|---|
-| `entry-ops-mcp` | The only MCP server. Intake, checkpoints, catalog, cosine, and artifacts. |
+| `entry-ops-mcp` | The only MCP server. Intake, checkpoints, catalog, cosine, view Q&A, and artifacts. |
+| `query_view_for_question` | Read-only MCP tool. Scores a factual question against `view_qa_exemplars`, then runs one allow-listed view. Does not route or write. |
 | Sub-agent | A file under `agent_bundles/<bundle>/agents/`. The orchestrator `task` call uses that filename. |
 | `ENTRY_SESSION_DIR` | Directory for per-run case JSON and letter or SMS artifacts. |
-| Exemplars | Labeled NL snippets for cosine `pre_route_text`. |
+| Exemplars | Labeled NL snippets for cosine `pre_route_text`. Claims and underwriting also keep `view_qa_exemplars` for `query_view_for_question`. |
 | `save_entry_artifact` | Write a letter when `user_requested` is true, or an SMS when `sms_written` is true. Does not send mail or SMS. |
 
 **Packs / demo**
@@ -228,7 +248,7 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 | Term | Meaning |
 |---|---|
 | Pack | Directory under `packs/` that swaps schema JSON, playbook, exemplars, catalog, and (for rollovers) fixtures. Claims also ship `precedents/`. |
-| `pack_id` | Argument to `intake_and_route`. One of `claims`, `fnol`, `underwriting`, `retirement_distributions`, `retirement_rollovers`. |
+| `pack_id` | Argument to `intake_and_route` and `query_view_for_question`. One of `claims`, `fnol`, `underwriting`, `retirement_distributions`, `retirement_rollovers`. |
 | Fixture | Canned JSON for a named query. Lake-shaped payload, not a routing rule. |
 | Pointer pack | `pack.yaml` that points at existing claims trees without moving them. |
 | 401 | PD live seed (collision), with subrogation case 8801 and recovery 8901. Do not use for deny. The offline stub has no case and net $425, so it asks the waiver gate. |
@@ -248,8 +268,9 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 
 | Path | Role |
 |---|---|
-| `packs/claims/`, `packs/fnol/` | Claims and FNOL schema, playbook, catalog, and claims precedents |
-| `packs/underwriting/`, `packs/retirement_distributions/`, `packs/retirement_rollovers/` | The other packs on the same server |
+| `packs/claims/`, `packs/fnol/` | Claims and FNOL schema, playbook, catalog, claims view-Q&A exemplars, and claims precedents |
+| `packs/underwriting/` | Underwriting schema, playbook, catalog, and view-Q&A exemplars |
+| `packs/retirement_distributions/`, `packs/retirement_rollovers/` | The other packs on the same server |
 | `packages/entry-ops-core/` | Build, validate, route, catalog executor, pack loader |
 | `mcp_tools/entry-ops-mcp/` | The MCP server. Pack handlers live under `packs/<id>/handlers/` |
 | `agent_bundles/{claims,underwriting,finserv}-copilot/` | Bundle prompts, `mcp.json`, and `config.json`. `tools/` is generated |

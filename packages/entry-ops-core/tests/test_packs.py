@@ -8,6 +8,7 @@ from pathlib import Path
 from entry_ops_core.graph.build_case_graph import build_case_graph
 from entry_ops_core.graph.route_claim import route_claim
 from entry_ops_core.graph.validate_graph import validate_claim_graph
+from entry_ops_core.ontology_sync import load_cel_field_specs
 from entry_ops_core.pack import load_pack
 from entry_ops_core.pre_router.route_text import route_unstructured
 
@@ -30,8 +31,10 @@ def _route_case(monkeypatch, pack_root: Path, case_id: str, spine_label: str, si
         spine=_payload(pack_root, spine_label, case_id),
         signals=_payload(pack_root, signals_label, case_id),
     )
-    report = validate_claim_graph(graph, case_id)
-    decision = route_claim(graph, case_id)
+    report = validate_claim_graph(graph, case_id, pack=pack)
+    decision = route_claim(
+        graph, case_id, field_specs=load_cel_field_specs(pack_root, pack)
+    )
     return report, decision
 
 
@@ -226,5 +229,5 @@ def test_default_pack_is_claims(monkeypatch):
     pack = current_pack()
     assert pack is not None
     assert pack.id == "claims"
-    assert pack.graph.get("builder") == "triangle"
+    assert pack.graph.get("builder") == "generic"
     assert default_ontology_path().name == "claims.json"

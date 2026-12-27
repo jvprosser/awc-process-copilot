@@ -82,7 +82,7 @@ def test_fnol_spine_sql_shapes_the_collision_row(monkeypatch):
     assert result["spine"]["peril_covered"] is True
     sql, params = seen[0]
     assert "pc.coverage_id = cov.coverage_id" in sql
-    assert "fnol_id = ?" in sql
+    assert "fnol_id = CAST(? AS BIGINT)" in sql
     assert '"iceberg-base"."car_insurance_claims".fnol' in sql
     assert params == ["88"] or params == [88]
 
@@ -285,3 +285,99 @@ def test_render_sql_rejects_a_second_statement():
         assert "one statement" in str(exc)
     else:
         raise AssertionError("expected ValueError")
+
+
+UW_CATALOG = ROOT / "packs" / "underwriting" / "catalog" / "catalog.yaml"
+
+
+def test_adjuster_queue_binds_numeric_party_id(monkeypatch):
+    monkeypatch.delenv("TRINO_CATALOG", raising=False)
+    seen: list[tuple[str, list]] = []
+
+    def query_rows(sql: str, params: list):
+        seen.append((sql, params))
+        return []
+
+    result = execute(
+        op="query",
+        label="list_adjuster_open_claims",
+        params={"party_id": "4"},
+        catalog_file=CATALOG,
+        query_rows=query_rows,
+    )
+    assert result.get("ok") is not False
+    sql, params = seen[0]
+    assert "r.party_id = CAST(? AS BIGINT)" in sql
+    assert "'4'" not in sql
+    assert params == [4]
+    assert all(isinstance(value, int) for value in params)
+    import sqlglot
+
+    parsed = sqlglot.parse(sql, read="trino")
+    assert parsed and parsed[0] is not None
+
+
+@pytest.mark.parametrize("party_id", ["4 OR 1=1", "abc"])
+def test_adjuster_queue_rejects_non_numeric_party_id(party_id):
+    called: list[str] = []
+
+    def query_rows(sql: str, params: list):
+        called.append(sql)
+        return []
+
+    result = execute(
+        op="query",
+        label="list_adjuster_open_claims",
+        params={"party_id": party_id},
+        catalog_file=CATALOG,
+        query_rows=query_rows,
+    )
+    assert result["ok"] is False
+    assert "party_id" in result["error"]
+    assert called == []
+
+
+def test_underwriter_queue_binds_numeric_party_id(monkeypatch):
+    monkeypatch.delenv("TRINO_CATALOG", raising=False)
+    seen: list[tuple[str, list]] = []
+
+    def query_rows(sql: str, params: list):
+        seen.append((sql, params))
+        return []
+
+    result = execute(
+        op="query",
+        label="list_underwriter_open_submissions",
+        params={"party_id": "14"},
+        catalog_file=UW_CATALOG,
+        query_rows=query_rows,
+    )
+    assert result.get("ok") is not False
+    sql, params = seen[0]
+    assert "r.party_id = CAST(? AS BIGINT)" in sql
+    assert "'14'" not in sql
+    assert params == [14]
+    import sqlglot
+
+    parsed = sqlglot.parse(sql, read="trino")
+    assert parsed and parsed[0] is not None
+
+
+@pytest.mark.parametrize("party_id", ["4 OR 1=1", "abc"])
+def test_underwriter_queue_rejects_non_numeric_party_id(party_id):
+    called: list[str] = []
+
+    def query_rows(sql: str, params: list):
+        called.append(sql)
+        return []
+
+    result = execute(
+        op="query",
+        label="list_underwriter_open_submissions",
+        params={"party_id": party_id},
+        catalog_file=UW_CATALOG,
+        query_rows=query_rows,
+    )
+    assert result["ok"] is False
+    assert "party_id" in result["error"]
+    assert called == []

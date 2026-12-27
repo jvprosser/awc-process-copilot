@@ -5,11 +5,53 @@ ontology: ontology/fnol.json
 playbook: playbook/playbook.yaml
 exemplars: exemplars.yaml
 graph:
-  builder: fnol
+  builder: generic
   case_class: FnolNotice
+  id_aliases:
+    - entry_id
+    - fnol_id
+  exclude_keys:
+    - loss_cause_code
+    - vehicle_label
+    - fnol_intake_complete
+  optional_booleans:
+    - vehicle_listed_on_policy
+    - peril_covered
+    - has_injury
+    - has_third_party_vehicle
+    - has_unlisted_insured_operator
+    - policy_covers_vehicle
+  source_fallbacks:
+    - name: converted_claim_id
+      from: [signals.claim_id, spine.claim_id]
+      coerce: id_str
+    - name: vehicle_listed_on_policy
+      from: [signals.vehicle_listed_on_policy, spine.vehicle_listed_on_policy, signals.policy_covers_vehicle, spine.policy_covers_vehicle]
+      coerce: optional_bool
+  derived_cel:
+    - name: fnol_exists
+      cel: "case_exists"
+    - name: claim_exists
+      cel: "false"
+    - name: has_policy
+      cel: "policy_id != ''"
+    - name: has_vehicle
+      cel: "insurable_object_id != ''"
+    - name: coverage_type_codes
+      cel: "(coverage_type_code != '' && !(coverage_type_code in coverage_type_codes)) ? ([coverage_type_code] + coverage_type_codes) : coverage_type_codes"
+  invariants:
+    - id: fnol_exists
+      cel: "fnol_exists == true"
+      message: "FNOL record does not exist."
+    - id: has_policy
+      cel: "has_policy == true"
+      message: "Policy is missing."
+    - id: has_vehicle
+      cel: "has_vehicle == true"
+      message: "Vehicle is missing."
 intake:
   spine_label: get_fnol_spine
   signals_label: get_fnol_routing_signals
 catalog:
   database: car_insurance_claims
-  notes: Notice-grain probes F0–F7 and F4b. build_fnol_case. convert_fnol_to_claim inserts 80000+fnol_id.
+  notes: Notice-grain probes F0–F7 and F4b. Generic builder. convert_fnol_to_claim inserts 80000+fnol_id.

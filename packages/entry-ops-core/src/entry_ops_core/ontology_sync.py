@@ -56,9 +56,24 @@ def load_ontology(pack_root: Path) -> dict[str, Any]:
     return payload
 
 
-def load_cel_field_types(pack_root: Path, pack: Any) -> dict[str, str]:
-    """Tolerant ontology/boolean map for CEL flatten. Never raises."""
-    types: dict[str, str] = {}
+_CEL_KINDS = {
+    "number": "numeric",
+    "double": "numeric",
+    "currency": "numeric",
+    "integer": "numeric",
+    "boolean": "boolean",
+    "string": "string",
+    "enum": "string",
+    "date": "string",
+    "string[]": "list",
+    "object[]": "list",
+    "list": "list",
+}
+
+
+def load_cel_field_specs(pack_root: Path, pack: Any) -> dict[str, dict[str, Any]]:
+    """Tolerant ontology field specs for CEL flatten. Never raises."""
+    specs: dict[str, dict[str, Any]] = {}
     fields: dict[str, Any] = {}
     payload: Any = None
     try:
@@ -73,21 +88,46 @@ def load_cel_field_types(pack_root: Path, pack: Any) -> dict[str, str]:
             for name, spec in fields.items():
                 if not isinstance(spec, dict):
                     continue
-                kind = str(spec.get("type") or "").strip().lower()
-                if kind in NUMERIC:
-                    types[str(name)] = "numeric"
-                elif kind == "boolean":
-                    types[str(name)] = "boolean"
+                kind = _CEL_KINDS.get(str(spec.get("type") or "").strip().lower())
+                if not kind:
+                    continue
+                specs[str(name)] = {
+                    "kind": kind,
+                    "has_default": "default" in spec,
+                    "default": spec.get("default"),
+                    "nullable": bool(spec.get("nullable", False)),
+                }
     graph = getattr(pack, "graph", None) or {}
-    raw_bools = graph.get("booleans") if isinstance(graph, dict) else None
+    if not isinstance(graph, dict):
+        graph = {}
+    optional_raw = graph.get("optional_booleans") or []
+    if isinstance(optional_raw, dict):
+        optional_names = [str(name) for name in optional_raw]
+    else:
+        optional_names = [str(name) for name in optional_raw]
+    for name in optional_names:
+        if name not in fields:
+            specs[name] = {
+                "kind": "boolean",
+                "has_default": False,
+                "default": None,
+                "nullable": True,
+            }
+    raw_bools = graph.get("booleans")
     if isinstance(raw_bools, dict):
         bool_names = [str(name) for name in raw_bools]
     else:
         bool_names = [str(name) for name in (raw_bools or [])]
+    optional_set = set(optional_names)
     for name in bool_names:
-        if name not in fields:
-            types[name] = "boolean"
-    return types
+        if name not in fields and name not in optional_set:
+            specs[name] = {
+                "kind": "boolean",
+                "has_default": True,
+                "default": False,
+                "nullable": False,
+            }
+    return specs
 
 
 def is_numeric(type_name: str) -> bool:

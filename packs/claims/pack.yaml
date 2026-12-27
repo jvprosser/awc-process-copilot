@@ -5,8 +5,92 @@ ontology: ontology/claims.json
 playbook: playbook/playbook.yaml
 exemplars: exemplars.yaml
 graph:
-  builder: triangle
+  builder: generic
   case_class: AutoClaim
+  optional_booleans:
+    - policy_covers_vehicle
+  booleans:
+    - claim_exists
+    - fnol_exists
+    - has_policy
+    - has_vehicle
+    - triangle
+    - has_police_report
+    - has_fault_determination
+    - has_injury
+    - has_subrogation_case
+    - has_recovery
+    - has_collect_incident_sms
+    - has_litigation_case
+    - has_incident_report_number
+    - has_adjuster
+    - has_extended_offer
+    - has_accepted_offer
+    - has_unresolved_offer
+    - has_offer
+    - has_loss_payment
+    - has_siu_suspected
+    - subro_decision_has_notes
+    - litigation_indicator
+    - subrogation_indicator
+    - fraudulent_claim_indicator
+    - total_loss_indicator
+  derived_cel:
+    - name: claim_exists
+      cel: "case_exists"
+    - name: fnol_exists
+      cel: "false"
+    - name: has_policy
+      cel: "policy_id != ''"
+    - name: has_vehicle
+      cel: "insurable_object_id != ''"
+    - name: policy_covers_vehicle
+      cel: "has_policy && has_vehicle"
+      when_missing: true
+    - name: triangle
+      cel: "has_policy && has_vehicle && policy_covers_vehicle"
+    - name: coverage_type_codes
+      cel: "(coverage_type_code != '' && !(coverage_type_code in coverage_type_codes)) ? ([coverage_type_code] + coverage_type_codes) : coverage_type_codes"
+    - name: has_police_report
+      cel: "has_police_report || police_report_id != ''"
+    - name: has_injury
+      cel: "has_injury || injury_ids.size() > 0"
+    - name: has_loss_payment
+      cel: "has_loss_payment || payment_ids.size() > 0"
+    - name: has_recovery
+      cel: "has_recovery || recovery_ids.size() > 0"
+    - name: has_subrogation_case
+      cel: "has_subrogation_case || subrogation_case_id != ''"
+    - name: has_litigation_case
+      cel: "has_litigation_case || litigation_case_id != ''"
+    - name: has_incident_report_number
+      cel: "has_incident_report_number || incident_report_number != ''"
+    - name: has_adjuster
+      cel: "roles.exists(r, 'role_type_code' in r && string(r.role_type_code).matches('(?i)^ADJUSTER$'))"
+    - name: has_extended_offer
+      cel: "(offers.size() > 0) ? offers.exists(o, 'offer_status_code' in o && string(o.offer_status_code) == 'EXTENDED') : has_unresolved_offer"
+    - name: has_accepted_offer
+      cel: "(offers.size() > 0) ? offers.exists(o, 'offer_status_code' in o && string(o.offer_status_code) == 'ACCEPTED') : (has_unresolved_offer ? false : has_accepted_offer)"
+    - name: fraud_outcome_code
+      cel: "(fraud_outcome_code == '' && has_siu_suspected) ? 'SUSPECTED' : fraud_outcome_code"
+    - name: has_siu_suspected
+      cel: "fraud_outcome_code in ['SUSPECTED', 'PENDING']"
+    - name: net_recoverable_amount
+      cel: "(double(paid_loss_amount) + double(deductible_amount)) * (double(adverse_fault_percent) / 100.0)"
+      when_missing: true
+  invariants:
+    - id: claim_exists
+      cel: "claim_exists == true"
+      message: "Claim record does not exist."
+    - id: has_policy
+      cel: "has_policy == true"
+      message: "Policy is missing."
+    - id: has_vehicle
+      cel: "has_vehicle == true"
+      message: "Vehicle is missing."
+    - id: triangle
+      cel: "triangle == true"
+      message: "Policy, vehicle, and coverage triangle is incomplete."
 intake:
   spine_label: get_claim_spine
   signals_label: get_claim_routing_signals

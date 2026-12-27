@@ -48,6 +48,10 @@
       "description": "Classify unstructured text against the pack exemplars."
     },
     {
+      "name": "query_view_for_question",
+      "description": "Answer a factual question about an entry using an allow-listed read-only view. Does not change workflow state."
+    },
+    {
       "name": "list_open_entries",
       "description": "List open claims or submissions for a party. Other packs have no queue."
     },

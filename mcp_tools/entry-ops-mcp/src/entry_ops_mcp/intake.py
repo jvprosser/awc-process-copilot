@@ -11,6 +11,7 @@ from uuid import uuid4
 from entry_ops_core.entry import build_entry_graph, resolve_pack, route_entry, validate_entry_graph
 from entry_ops_core.named_catalog import load_catalog
 from entry_ops_core.pack import Pack, load_pack
+from entry_ops_mcp.precedent import read_checkpoint_precedent
 
 QueryFn = Callable[..., dict[str, Any]]
 WriteFn = Callable[..., str]
@@ -134,6 +135,12 @@ def intake_and_route(
         route["voxtral"] = decision["voxtral"]
     if isinstance(decision.get("voice"), dict):
         route["voice"] = decision["voice"]
+    checkpoint_key = route.get("checkpoint_key")
+    if isinstance(checkpoint_key, str) and checkpoint_key.strip():
+        precedent = read_checkpoint_precedent(pack_id, checkpoint_key.strip())
+        markdown = str(precedent.get("precedent_markdown") or "")
+        if precedent.get("ok") and precedent.get("found") and markdown.strip():
+            route["checkpoint_precedent"] = precedent["precedent_markdown"]
     route["pack_id"] = pack_id
     route["entry_type"] = entry_type
     route["entry_id"] = str(entry_id)

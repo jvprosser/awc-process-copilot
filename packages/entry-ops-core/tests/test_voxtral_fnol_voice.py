@@ -7,18 +7,46 @@ from pathlib import Path
 import pytest
 
 from entry_ops_core.checkpoints import get_allowed_checkpoints
-from entry_ops_core.graph.case_json import build_fnol_case
+from entry_ops_core.graph.case_json import build_pack_case
+from entry_ops_core.graph.cel_rules import flatten_case
+from entry_ops_core.graph.route_claim import route_claim as _route_claim
+from entry_ops_core.ontology_sync import load_cel_field_specs
+from entry_ops_core.pack import load_pack
 from entry_ops_core.graph.route_claim import (
     MAGPIE_PCM_SAMPLE_RATES,
     collect_open_playbook_checkpoints,
     render_voice_directive,
     render_voxtral_directive,
-    route_claim,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
 PLAYBOOK = ROOT / "packs" / "fnol_voice" / "playbook" / "playbook.yaml"
 GRAPH = ROOT / "packages" / "entry-ops-core" / "src" / "entry_ops_core" / "graph"
+FNOL_ROOT = ROOT / "packs" / "fnol"
+VOICE_ROOT = ROOT / "packs" / "fnol_voice"
+FNOL_PACK = load_pack(FNOL_ROOT)
+VOICE_PACK = load_pack(VOICE_ROOT)
+FNOL_SPECS = load_cel_field_specs(FNOL_ROOT, FNOL_PACK)
+VOICE_SPECS = load_cel_field_specs(VOICE_ROOT, VOICE_PACK)
+
+
+def build_voice_or_fnol_case(case_id, *, spine=None, signals=None, pack=None, field_specs=None):
+    chosen = pack or VOICE_PACK
+    specs = field_specs if field_specs is not None else (
+        FNOL_SPECS if chosen is FNOL_PACK else VOICE_SPECS
+    )
+    return build_pack_case(
+        case_id, pack=chosen, spine=spine, signals=signals, field_specs=specs
+    )
+
+
+def route_claim(case, claim_id, *, playbook_path=None, field_specs=None):
+    specs = field_specs
+    if specs is None and playbook_path == PLAYBOOK:
+        specs = VOICE_SPECS
+    elif specs is None and playbook_path == FNOL_ROOT / "playbook" / "playbook.yaml":
+        specs = FNOL_SPECS
+    return _route_claim(case, claim_id, playbook_path=playbook_path, field_specs=specs)
 
 
 def test_graph_modules_do_not_import_the_mcp_package():
@@ -30,10 +58,12 @@ def test_graph_modules_do_not_import_the_mcp_package():
 
 
 def test_existing_fnol_case_does_not_gain_voice_keys():
-    case = build_fnol_case(
+    case = build_voice_or_fnol_case(
         88,
         spine={"fnol_id": 88, "policy_id": 1, "loss_cause_code": "COLLISION"},
         signals={"has_injury": False},
+        pack=FNOL_PACK,
+        field_specs=FNOL_SPECS,
     )
     assert "vehicle_label" not in case
     assert "fnol_intake_complete" not in case
@@ -41,7 +71,7 @@ def test_existing_fnol_case_does_not_gain_voice_keys():
 
 
 def test_voice_fields_unwrap_and_coerce():
-    case = build_fnol_case(
+    case = build_voice_or_fnol_case(
         89,
         spine={"spine": {"vehicle_label": "2023 Honda CR-V", "fnol_id": 89}},
         signals={"signals": {"fnol_intake_complete": "yes", "loss_cause_code": ""}},
@@ -49,6 +79,8 @@ def test_voice_fields_unwrap_and_coerce():
     assert case["vehicle_label"] == "2023 Honda CR-V"
     assert case["fnol_intake_complete"] is True
     assert "loss_cause_code" not in case
+    flat = flatten_case(case, VOICE_SPECS)
+    assert flat["loss_cause_code"] == ""
 
 
 def test_actions_without_voxtral_omit_the_key():
@@ -138,7 +170,7 @@ def _post_finalize(**changes: object):
     }
     spine.update(changes.get("spine") or {})
     signals.update(changes.get("signals") or {})
-    case = build_fnol_case("89", spine=spine, signals=signals)
+    case = build_voice_or_fnol_case("89", spine=spine, signals=signals)
     return route_claim(case, "89", playbook_path=PLAYBOOK)
 
 

@@ -8,6 +8,7 @@ from typing import Any
 
 from entry_ops_core.entry import resolve_pack
 from entry_ops_core.named_catalog import _bind_params, execute, load_catalog
+from entry_ops_core.pack import load_pack
 from entry_ops_mcp.stub_store import (
     append_write,
     fixture_key,
@@ -19,13 +20,42 @@ READ_OPS = frozenset({"list", "query"})
 _AUDIT_WRITE_LABELS = frozenset({"write_audit_event", "append_agent_audit_event"})
 
 
-def _params(entry_id: str | None, entry_type: str | None, params: dict[str, Any] | None) -> dict[str, Any]:
+def coerce_entry_id(entry_id: str | int | None) -> str | None:
+    """Studio schema may send a numeric id. Catalog work uses the string form."""
+    if entry_id in (None, ""):
+        return None
+    if isinstance(entry_id, bool) or not isinstance(entry_id, (str, int)):
+        raise ValueError("entry_id must be a string or integer")
+    text = str(entry_id).strip()
+    return text or None
+
+
+def _params(entry_id: str | int | None, params: dict[str, Any] | None) -> dict[str, Any]:
     merged = dict(params or {})
-    if entry_id not in (None, ""):
-        merged["entry_id"] = entry_id
-    if entry_type not in (None, ""):
-        merged["entry_type"] = entry_type
+    coerced = coerce_entry_id(entry_id)
+    if coerced:
+        merged["entry_id"] = coerced
+    elif "entry_id" in merged:
+        merged["entry_id"] = coerce_entry_id(merged.get("entry_id"))
     return merged
+
+
+def _check_entry_type(pack_id: str, entry_type: str | None) -> dict[str, Any] | None:
+    wanted = str(entry_type or "").strip()
+    if not wanted:
+        return None
+    try:
+        expected = load_pack(resolve_pack(pack_id)).entry_type.strip()
+    except (FileNotFoundError, ValueError, OSError) as exc:
+        return {"ok": False, "error": str(exc), "pack_id": pack_id, "entry_type": wanted}
+    if not expected or wanted != expected:
+        return {
+            "ok": False,
+            "error": "pack_id and entry_type are not a legal pair",
+            "pack_id": pack_id,
+            "entry_type": wanted,
+        }
+    return None
 
 
 def _catalog_file(pack_id: str) -> Path:
@@ -36,7 +66,7 @@ def run_named_query(
     pack_id: str,
     op: str,
     label: str | None = None,
-    entry_id: str | None = None,
+    entry_id: str | int | None = None,
     entry_type: str | None = None,
     params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -48,7 +78,13 @@ def run_named_query(
         catalog_file = _catalog_file(pack_id)
     except FileNotFoundError as exc:
         return {"ok": False, "error": str(exc)}
-    merged = _params(entry_id, entry_type, params)
+    mismatch = _check_entry_type(pack_id, entry_type)
+    if mismatch is not None:
+        return mismatch
+    try:
+        merged = _params(entry_id, params)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
     if kind == "query" and is_stub_mode():
         return _stub_read(pack_id, label, merged, catalog_file)
     return execute(

@@ -1,0 +1,32 @@
+{
+  "claim_id": 401,
+  "database": "car_insurance_claims",
+  "incident_report_number": "SPD-25-11887",
+  "last_sms": {
+    "to_phone": "+1-555-0101",
+    "body_text": "Please reply with the incident report number.",
+    "created_at": "2025-06-15 20:00:00"
+  },
+  "police_reports": [
+    {
+      "report_number": "SPD-25-11887",
+      "agency_name": "Springfield Police Department",
+      "report_date": "2025-06-15",
+      "report_datetime": "2025-06-15 18:10:00",
+      "citation_issued_indicator": true,
+      "narrative_summary": "Unit 2 cited for failure to reduce speed; rear-end collision.",
+      "created_at": "2025-06-16 08:00:00"
+    }
+  ],
+  "fault_determinations": [
+    {
+      "insured_fault_percent": 50.0,
+      "adverse_fault_percent": 50.0,
+      "fault_basis_code": "POLICE_REPORT",
+      "determination_status_code": "FINAL",
+      "determination_datetime": "2025-06-18 10:00:00",
+      "notes": "Stub fault split for view Q&A.",
+      "created_at": "2025-06-18 10:00:00"
+    }
+  ]
+}
