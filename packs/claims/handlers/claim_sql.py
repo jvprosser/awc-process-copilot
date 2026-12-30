@@ -150,17 +150,20 @@ inj AS (
 ),
 pr AS (
   SELECT COUNT(*) AS cnt, MIN(police_report_id) AS police_report_id
-  FROM {qualify(db)}.police_report WHERE claim_id = {cid}
+  FROM {qualify(db)}.police_report
+  WHERE claim_id = {cid}
+    AND (
+      (narrative_summary IS NOT NULL AND TRIM(narrative_summary) <> '')
+      OR report_datetime IS NOT NULL
+    )
 ),
 intake_latest AS (
-  SELECT TRIM(response_value) AS incident_report_number,
-         ROW_NUMBER() OVER (ORDER BY created_at DESC) AS rn
-  FROM {ops}.entry_checkpoint_response
-  WHERE pack_id = 'claims'
-    AND entry_id = {entry}
-    AND checkpoint_key = 'incident_report_number'
-    AND response_value IS NOT NULL
-    AND TRIM(response_value) <> ''
+  SELECT TRIM(report_number) AS incident_report_number,
+         ROW_NUMBER() OVER (ORDER BY created_at DESC, police_report_id DESC) AS rn
+  FROM {qualify(db)}.police_report
+  WHERE claim_id = {cid}
+    AND report_number IS NOT NULL
+    AND TRIM(report_number) <> ''
 ),
 intake AS (
   SELECT COUNT(*) AS cnt,

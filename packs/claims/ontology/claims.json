@@ -33,7 +33,7 @@
     "roles": { "type": "object[]", "default": [], "nullable": false },
     "has_adjuster": { "type": "boolean", "default": false, "nullable": false },
     "has_incident_report_number": { "type": "boolean", "default": false, "nullable": false, "comment": "policyholder supplied agency incident report number" },
-    "incident_report_number": { "type": "string", "default": "", "nullable": false, "comment": "agency incident / exchange-slip number from agent_ops.entry_checkpoint_response" },
+    "incident_report_number": { "type": "string", "default": "", "nullable": false, "comment": "agency incident / exchange-slip number from car_insurance_claims.police_report.report_number" },
     "has_collect_incident_sms": { "type": "boolean", "default": false, "nullable": false, "comment": "COLLECT_INCIDENT_REPORT_NUMBER SMS already in agent_ops.outbound_message" },
     "has_police_report": { "type": "boolean", "default": false, "nullable": false },
     "police_report_id": { "type": "string", "default": "", "nullable": false },

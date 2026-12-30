@@ -9,7 +9,7 @@ The server for all of them is `entry-ops-mcp`.
 | [`claims/`](claims/), [`fnol/`](fnol/) | Auto claim and first notice | **401** live seed (case 8801 and recovery 8901) stays on the PD path once police and fault are on file; the offline stub (no case, net $425) asks `RequestSubroDecision`; **402** litigation; **403** closeout; **404** deny; **FNOL 88** record-only |
 | [`retirement_distributions/`](retirement_distributions/) | Request classification + exception handling | **7001** clean termination → Distribution Ops; **7002** hardship missing substantiation → Client Communications (`send_client_notice`); **7003** RMD underpaid → RMD Ops; **7011–7017** hardship / ERISA / SECURE 2.0 / QDRO |
 | [`retirement_rollovers/`](retirement_rollovers/) | Document processing / ERISA | **8001** missing spousal consent → ERISA Review; **8002** complete direct rollover → Rollover Ops |
-| [`underwriting/`](underwriting/) | Submission appetite, inspection, referral, quote | **9100** prohibited class → decline; **9101** TIV `2000001` → inspection; **9103** TIV `1999999` → straight-through quote; **9102** survey, then flood referral after inspection |
+| [`underwriting/`](underwriting/) | Submission appetite, inspection, referral, quote | **9100** prohibited NAICS → decline; **9101** OFAC → freeze; **9102** adverse loss history → decline; **9103** SIU → review; **9104** TIV `6000000`, FRAME, no survey → parallel P20 + P30; **9105** protection class `9` → facultative; **9106** TIV `25000001` → senior UW; **9107** no owner → assign, then quote |
 
 ## Bundles
 
@@ -29,7 +29,7 @@ Audit rows go through `record_audit_event` (`allow`). `run_named_write` rejects 
 
 When `subrogation_indicator` is true and no subrogation case exists, the waiver gates run before `R4.1`. Net under $1,000 with no answer stops at `R4.1a` `RequestSubroDecision`. A `WAIVE` under $1,000 goes to `R4.1b` `WaiveSubrogation`. A `PURSUE` under $1,000 without notes stops at `R4.1a_pursue_reason`. Net of $1,000 or more with no answer, any `PURSUE` at or above $1,000, or a `PURSUE` that already has notes, opens the case (`R4.1`). A `WAIVE` at or above $1,000 without a reason stops at `R4.1a_waive_reason`. The offline stub for claim **401** is that under-$1,000 gate. The live seed already has case **8801** and recovery **8901**, so a full seed still reaches PD review. `get_checkpoint_precedent` reads `packs/claims/precedents/` and is advisory. It does not change CEL. `scripts/compile_precedents.py` rebuilds those files from scrubbed JSONL.
 
-Claims and FNOL use Trino schema `car_insurance_claims` for application tables. Distributions and underwriting use `retirement_distributions` and `underwriting`. Audit, evidence, checkpoints, precedents, and documents live in shared `"iceberg-base"."agent_ops"` and filter `pack_id` plus `entry_id`. Rollovers read `fixtures/` and do not open Trino. Catalog params still bind the case id as `claim_id`.
+Claims and FNOL use Trino schema `car_insurance_claims` for application tables. Distributions and underwriting use `retirement_distributions` and `underwriting`. Audit, evidence, checkpoints, precedents, documents, and outbound messages live in shared `"iceberg-base"."agent_ops"` and filter `pack_id` plus `entry_id`. Rollovers read `fixtures/` and do not open Trino. Catalog params still bind the case id as `claim_id`.
 
 Primary customer prompt: intake **7002**. Probe/action chat prompts: [`docs/probe-action-tests.md`](../docs/probe-action-tests.md).
 

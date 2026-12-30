@@ -137,7 +137,7 @@ WHERE claim_id = ${var:claim_id}
 
 ## get_claim_routing_signals
 
-Existence flags plus raw litigation/intake/SMS columns for playbook CEL. Before the SELECTs, the handler best-effort `REFRESH`es `loss_driver`, `claim`, `police_report`, and `fault_determination` so Hue writes are visible on this Impala coordinator. Intake and collect-SMS flags read `"iceberg-base"."agent_ops".entry_checkpoint_response` and `"iceberg-base"."agent_ops".outbound_message`. Docket/discovery/operator/policy predicates live in the playbook, not in this SQL.
+Existence flags plus raw litigation/intake/SMS columns for playbook CEL. Before the SELECTs, the handler best-effort `REFRESH`es `loss_driver`, `claim`, `police_report`, and `fault_determination` so Hue writes are visible on this Impala coordinator. Intake flags read `"iceberg-base"."car_insurance_claims".police_report.report_number`. Collect-SMS flags read `"iceberg-base"."agent_ops".outbound_message`. Official police reports require `(narrative_summary IS NOT NULL AND TRIM(narrative_summary) <> '') OR report_datetime IS NOT NULL`. Docket/discovery/operator/policy predicates live in the playbook, not in this SQL.
 
 ### Signals (one row)
 
@@ -166,17 +166,20 @@ inj AS (
 ),
 pr AS (
   SELECT COUNT(*) AS cnt, MIN(police_report_id) AS police_report_id
-  FROM ${var:database}.police_report WHERE claim_id = ${var:claim_id}
+  FROM ${var:database}.police_report
+  WHERE claim_id = ${var:claim_id}
+    AND (
+      (narrative_summary IS NOT NULL AND TRIM(narrative_summary) <> '')
+      OR report_datetime IS NOT NULL
+    )
 ),
 intake_latest AS (
-  SELECT TRIM(response_value) AS incident_report_number,
-         ROW_NUMBER() OVER (ORDER BY created_at DESC) AS rn
-  FROM "iceberg-base"."agent_ops".entry_checkpoint_response
-  WHERE pack_id = 'claims'
-    AND entry_id = '${var:claim_id}'
-    AND checkpoint_key = 'incident_report_number'
-    AND response_value IS NOT NULL
-    AND TRIM(response_value) <> ''
+  SELECT TRIM(report_number) AS incident_report_number,
+         ROW_NUMBER() OVER (ORDER BY created_at DESC, police_report_id DESC) AS rn
+  FROM ${var:database}.police_report
+  WHERE claim_id = ${var:claim_id}
+    AND report_number IS NOT NULL
+    AND TRIM(report_number) <> ''
 ),
 intake AS (
   SELECT COUNT(*) AS cnt,
@@ -362,6 +365,10 @@ SELECT report_number, agency_name, report_datetime, report_date,
        citation_issued_indicator, narrative_summary, created_at
 FROM ${var:database}.police_report
 WHERE claim_id = ${var:claim_id}
+  AND (
+    (narrative_summary IS NOT NULL AND TRIM(narrative_summary) <> '')
+    OR report_datetime IS NOT NULL
+  )
 ```
 
 ### Fault determinations
@@ -376,14 +383,12 @@ WHERE claim_id = ${var:claim_id}
 ### Incident number (policyholder intake)
 
 ```sql
-SELECT TRIM(response_value) AS incident_report_number, created_at
-FROM "iceberg-base"."agent_ops".entry_checkpoint_response
-WHERE pack_id = 'claims'
-  AND entry_id = '${var:claim_id}'
-  AND checkpoint_key = 'incident_report_number'
-  AND response_value IS NOT NULL
-  AND TRIM(response_value) <> ''
-ORDER BY created_at DESC
+SELECT TRIM(report_number) AS incident_report_number
+FROM ${var:database}.police_report
+WHERE claim_id = ${var:claim_id}
+  AND report_number IS NOT NULL
+  AND TRIM(report_number) <> ''
+ORDER BY created_at DESC, police_report_id DESC
 LIMIT 1
 ```
 
@@ -560,19 +565,17 @@ INSERT INTO "iceberg-base"."agent_ops".agent_run_audit (
 
 ## create_pd_task
 
-`event_json.task_type_code` must be `COLLECT_INCIDENT_NUMBER`, `REQUEST_POLICE_REPORT`, `DETERMINE_FAULT`, or `PD_REVIEW`. The write inserts one `agent_run_audit` row. `payload_json` carries `work_item_kind` `pd_task` plus the former work-item fields, including `incident_report_number` from `"iceberg-base"."agent_ops".entry_checkpoint_response` on `REQUEST_POLICE_REPORT` (playbook owns whether that write is assigned). `COLLECT_INCIDENT_NUMBER` saves the SMS document first, then inserts `"iceberg-base"."agent_ops".outbound_message` unless a `COLLECT_INCIDENT_REPORT_NUMBER` row already exists for that `entry_id` (idempotent by pack + entry + purpose, not `run_id`). On skip, the write returns `sms_written=false` and `sms_already_sent=true` and still writes the audit row.
+`event_json.task_type_code` must be `COLLECT_INCIDENT_NUMBER`, `REQUEST_POLICE_REPORT`, `DETERMINE_FAULT`, or `PD_REVIEW`. The write inserts one `agent_run_audit` row. `payload_json` carries `work_item_kind` `pd_task` plus the former work-item fields, including `incident_report_number` from `"iceberg-base"."car_insurance_claims".police_report.report_number` on `REQUEST_POLICE_REPORT` (playbook owns whether that write is assigned). `COLLECT_INCIDENT_NUMBER` saves the SMS document first, then inserts `"iceberg-base"."agent_ops".outbound_message` unless a `COLLECT_INCIDENT_REPORT_NUMBER` row already exists for that `entry_id` (idempotent by pack + entry + purpose, not `run_id`). On skip, the write returns `sms_written=false` and `sms_already_sent=true` and still writes the audit row.
 
 `REQUEST_POLICE_REPORT` reads the latest incident number:
 
 ```sql
-SELECT TRIM(response_value) AS incident_report_number
-FROM "iceberg-base"."agent_ops".entry_checkpoint_response
-WHERE pack_id = 'claims'
-  AND entry_id = '${var:claim_id}'
-  AND checkpoint_key = 'incident_report_number'
-  AND response_value IS NOT NULL
-  AND TRIM(response_value) <> ''
-ORDER BY created_at DESC
+SELECT TRIM(report_number) AS incident_report_number
+FROM ${var:database}.police_report
+WHERE claim_id = ${var:claim_id}
+  AND report_number IS NOT NULL
+  AND TRIM(report_number) <> ''
+ORDER BY created_at DESC, police_report_id DESC
 LIMIT 1
 ```
 

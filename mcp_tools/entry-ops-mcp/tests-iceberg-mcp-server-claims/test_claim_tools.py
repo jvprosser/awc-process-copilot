@@ -36,7 +36,15 @@ def test_claim_routing_signals_sql_uses_cte_not_scalar_count_gt():
     assert "has_incident_report_number" in sql
     assert "has_collect_incident_sms" in sql
     assert "intake_latest" in sql
-    assert '"iceberg-base"."agent_ops".entry_checkpoint_response' in sql
+    assert '"iceberg-base"."car_insurance_claims".police_report' in sql
+    assert "TRIM(report_number)" in sql
+    assert "narrative_summary IS NOT NULL" in sql
+    assert "TRIM(narrative_summary) <> ''" in sql
+    assert "report_datetime IS NOT NULL" in sql
+    assert "report_date IS" not in sql
+    assert "year(report_date)" not in sql
+    assert "entry_checkpoint_response" not in sql
+    assert "checkpoint_key" not in sql
     assert '"iceberg-base"."agent_ops".outbound_message' in sql
     assert "pack_id = 'claims'" in sql
     assert "entry_id = '402'" in sql
@@ -172,8 +180,11 @@ def test_get_claim_routing_signals_shapes_payload():
     assert payload["signals"]["net_recoverable_amount"] == 720
 
 
-def test_incident_report_checkpoint_does_not_break_routing():
+def test_incident_report_reads_police_report_and_leftover_checkpoint_is_residue():
+    seen: list[str] = []
+
     def fake_query(sql: str):
+        seen.append(sql)
         if sql.strip().startswith("SELECT claim_injury_id"):
             return []
         if "SELECT claim_offer_id, offer_status_code" in sql:
@@ -199,6 +210,8 @@ def test_incident_report_checkpoint_does_not_break_routing():
         if "was_cited_indicator" in sql:
             return []
         assert "has_subrogation_case" in sql
+        assert "TRIM(report_number)" in sql
+        assert "entry_checkpoint_response" not in sql
         return [
             {
                 "has_subrogation_case": 0,
@@ -227,6 +240,9 @@ def test_incident_report_checkpoint_does_not_break_routing():
     assert payload["signals"]["has_incident_report_number"] is True
     assert payload["signals"]["incident_report_number"] == "SPD-25-11887"
     assert payload["signals"]["checkpoints"]["incident_report_number"] == "SPD-25-11887"
+    routing_sql = next(sql for sql in seen if "has_subrogation_case" in sql)
+    assert '"iceberg-base"."car_insurance_claims".police_report' in routing_sql
+    assert "checkpoint_key" not in routing_sql
 
 
 def test_invalid_database_rejected():

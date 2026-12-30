@@ -123,6 +123,10 @@ SELECT report_number, agency_name, report_datetime, report_date,
        citation_issued_indicator, narrative_summary, created_at
 FROM {qualify(db)}.police_report
 WHERE claim_id = {cid}
+  AND (
+    (narrative_summary IS NOT NULL AND TRIM(narrative_summary) <> '')
+    OR report_datetime IS NOT NULL
+  )
 """.strip()
     fault_sql = f"""
 SELECT insured_fault_percent, adverse_fault_percent, fault_basis_code,
@@ -131,14 +135,12 @@ FROM {qualify(db)}.fault_determination
 WHERE claim_id = {cid}
 """.strip()
     intake_sql = f"""
-SELECT TRIM(response_value) AS incident_report_number, created_at
-FROM {ops}.entry_checkpoint_response
-WHERE pack_id = 'claims'
-  AND entry_id = {entry}
-  AND checkpoint_key = 'incident_report_number'
-  AND response_value IS NOT NULL
-  AND TRIM(response_value) <> ''
-ORDER BY created_at DESC
+SELECT TRIM(report_number) AS incident_report_number
+FROM {qualify(db)}.police_report
+WHERE claim_id = {cid}
+  AND report_number IS NOT NULL
+  AND TRIM(report_number) <> ''
+ORDER BY created_at DESC, police_report_id DESC
 LIMIT 1
 """.strip()
     sms_sql = f"""

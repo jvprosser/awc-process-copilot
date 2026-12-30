@@ -18,6 +18,7 @@ Citation is **not** auto-deny. Narrative is **not** a YAML probe. `R6.1` is the 
 | FNOL notice | `Please process FNOL 88.` |
 | My open claims | `What are my current open claims?` |
 | Draft the recommended letter | `Please write the recommended letter for claim <ID>.` |
+| Preview the saved draft in Canvas | `Show this in Canvas.` |
 
 Offline: `cd packages/entry-ops-core && pytest tests/test_route_claim.py tests/test_packs.py`.
 
@@ -108,7 +109,7 @@ Insured `loss_driver.was_cited_indicator` only. Do **not** set police `citation_
 
 ```sql
 -- 401 only. Restore after.
-UPDATE car_insurance_claims.loss_driver
+UPDATE "iceberg-base"."car_insurance_claims".loss_driver
 SET was_cited_indicator = TRUE
 WHERE claim_id = 401 AND driver_role_code = 'INSURED_OPERATOR';
 ```
@@ -123,13 +124,12 @@ Expect `HumanCitationReview` / `HumanReviewAgent` (R5.2). Status stays OPEN. Do 
 
 ```sql
 -- 404 only. Rewrite the row (do not UPDATE). Restore after. Do not flip 401/402/403.
-DELETE FROM car_insurance_claims.loss_driver
+DELETE FROM "iceberg-base"."car_insurance_claims".loss_driver
 WHERE claim_id = 404 AND driver_role_code = 'INSURED_OPERATOR';
-INSERT INTO TABLE car_insurance_claims.loss_driver
+INSERT INTO "iceberg-base"."car_insurance_claims".loss_driver
 SELECT CAST(5204 AS BIGINT), CAST(303 AS BIGINT), CAST(501 AS BIGINT),
        CAST(404 AS BIGINT), CAST(204 AS BIGINT), 'INSURED_OPERATOR',
-       FALSE, TRUE, CAST('2025-07-08 22:10:00' AS TIMESTAMP);
-INVALIDATE METADATA car_insurance_claims.loss_driver;
+       FALSE, TRUE, TIMESTAMP '2025-07-08 22:10:00.000000';
 ```
 
 ```text
@@ -142,6 +142,12 @@ Optional letter:
 
 ```text
 Please write the recommended letter for claim 404.
+```
+
+Then preview the draft:
+
+```text
+Show this in Canvas.
 ```
 
 Restore 404: `impairment_suspected_indicator = FALSE` and `claim_status_code = 'OPEN'`.
@@ -188,6 +194,12 @@ Expect `LitigationSupport` / `LitigationAgent` (R1.2), `letter_on_request` true.
 Please write the recommended letter for claim <ID>.
 ```
 
+Then preview the draft:
+
+```text
+Show this in Canvas.
+```
+
 Offline: `pytest tests/test_route_claim.py::test_route_litigation_support_letter` (route only).
 
 ### Generate litigation hold/status email (letter artifact)
@@ -196,6 +208,12 @@ Use this when you want the saved letter, including on seed **402** (402 would ot
 
 ```text
 Please write a litigation hold letter for claim 402.
+```
+
+Then preview the draft:
+
+```text
+Show this in Canvas.
 ```
 
 Pass = `save_entry_artifact` returns a `document_id` and a matching `entry_document` row exists for claim 402.
@@ -222,7 +240,7 @@ Expect `AssignAdjuster` / `DataQualityAgent` (R2.3). Needs OPEN, not litigation/
 Please process claim 401.
 ```
 
-Expect `CollectIncidentReportNumber` / `PdClaimsAgent` (R2.0). An SMS is written to `"iceberg-base"."agent_ops".outbound_message` (no carrier) and, when `sms_written` is true, a document row is saved to `"iceberg-base"."agent_ops".entry_document`. Offline: `pytest tests/test_route_claim.py::test_route_collect_incident_report_number`. Needs no `police_report`, no `incident_report_number` checkpoint row, and no collect SMS. Live PD path: [pd-path-demo.md](pd-path-demo.md).
+Expect `CollectIncidentReportNumber` / `PdClaimsAgent` (R2.0). An SMS is written to `"iceberg-base"."agent_ops".outbound_message` (no carrier) and, when `sms_written` is true, a document row is saved to `"iceberg-base"."agent_ops".entry_document`. The process turn does not open Canvas; preview with `Show this in Canvas.` Offline: `pytest tests/test_route_claim.py::test_route_collect_incident_report_number`. Needs no `police_report` row (no incident number on file) and no collect SMS. Live PD path: [pd-path-demo.md](pd-path-demo.md).
 
 ### R2.0b ASK_TRUE — WaitForIncidentNumber
 
@@ -238,7 +256,7 @@ Expect `WaitForIncidentNumber` / `PdClaimsAgent` (R2.0b), write `write_audit_eve
 Please process claim 401.
 ```
 
-Expect `RequestPoliceReport` / `PdClaimsAgent` (R2.1). The police-report letter is written on this step for the **incident report number** (not claim id). Offline: `pytest tests/test_route_claim.py::test_route_missing_police_report`. Apply `01_agent_ops.sql` before the live write. Needs an `"iceberg-base"."agent_ops".entry_checkpoint_response` row with `checkpoint_key = 'incident_report_number'` and no `police_report` row. Live PD path: [pd-path-demo.md](pd-path-demo.md).
+Expect `RequestPoliceReport` / `PdClaimsAgent` (R2.1). The police-report letter is written on this step for the **incident report number** (not claim id) and saved on `"iceberg-base"."agent_ops".entry_document`. The process turn does not open Canvas; preview with `Show this in Canvas.` Offline: `pytest tests/test_route_claim.py::test_route_missing_police_report`. Apply `01_agent_ops.sql` before the live write. Needs a `"iceberg-base"."car_insurance_claims".police_report` stub with `report_number` on file and official-report details still `NULL` (`narrative_summary` and `report_datetime`). Live PD path: [pd-path-demo.md](pd-path-demo.md).
 
 ### R2.2 ASK_TRUE — DetermineFault
 
@@ -406,7 +424,7 @@ Expect `ExcessAmountAudit` / `Exception Queue Agent` (R2.5). Offline: `pytest te
 Please process claim 7013.
 ```
 
-Expect `RequestSelfCertification` / `Client Communications Agent`, write `send_client_notice` (R2.6). Offline: `pytest tests/test_packs.py::test_distribution_7013_self_cert`.
+Expect `RequestSelfCertification` / `Client Communications Agent`, write `send_client_notice` (R2.6). The notice lands on `"iceberg-base"."agent_ops".outbound_message` with `pack_id = 'retirement_distributions'` and `entry_id = '7013'`; the letter body is saved on `"iceberg-base"."agent_ops".entry_document`. The process turn does not open Canvas; preview with `Show this in Canvas.` Offline: `pytest tests/test_packs.py::test_distribution_7013_self_cert`.
 
 ### R2.8 ASK_TRUE — PlanLoanPrecheck (7015)
 
@@ -430,7 +448,7 @@ Expect `EmergencyLimitCapReview` / `Exception Queue Agent` (R2.9). Offline: `pyt
 Please process claim 7002.
 ```
 
-Expect `RequestSubstantiation` / `Client Communications Agent`, write `send_client_notice` (R2.2). Offline: `pytest tests/test_packs.py::test_distribution_7002_exception`. **7002** uses a valid `MEDICAL` category, matching need, self-cert on file, and `requires_substantiation_audit` so R2.4–R2.6 do not steal this route. Notice body lists medical bills and hardship attestation from lake `required_docs`.
+Expect `RequestSubstantiation` / `Client Communications Agent`, write `send_client_notice` (R2.2). The notice lands on `"iceberg-base"."agent_ops".outbound_message` with `pack_id = 'retirement_distributions'` and `entry_id = '7002'`; the letter body is saved on `"iceberg-base"."agent_ops".entry_document`. The process turn does not open Canvas; preview with `Show this in Canvas.` Offline: `pytest tests/test_packs.py::test_distribution_7002_exception`. **7002** uses a valid `MEDICAL` category, matching need, self-cert on file, and `requires_substantiation_audit` so R2.4–R2.6 do not steal this route. Notice body lists medical bills and hardship attestation from lake `required_docs`.
 
 ### R2.3 ASK_TRUE — RmdReview (7003)
 

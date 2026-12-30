@@ -165,7 +165,11 @@ Same or new chat — only if you want the saved draft:
 Please write the recommended letter for claim 404.
 ```
 
-**Pass:** Deny Agent drafts from `get_deny_view` (operators, policy dates, narrative). `save_entry_artifact` writes a letter row to `"iceberg-base"."agent_ops".entry_document` with `pack_id = 'claims'` and `entry_id = '404'`. Does not send mail.
+**Pass:** Deny Agent drafts from `get_deny_view` (operators, policy dates, narrative). `save_entry_artifact` writes a letter row to `"iceberg-base"."agent_ops".entry_document` with `pack_id = 'claims'` and `entry_id = '404'`. Does not send mail. Default Canvas mode is `on_request`, so preview the draft with:
+
+```text
+Show this in Canvas.
+```
 
 ```sql
 SELECT document_id, pack_id, entry_id, doc_type, direction, created_at

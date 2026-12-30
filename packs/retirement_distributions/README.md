@@ -2,7 +2,7 @@
 
 Classification and exception handling for plan distributions. Deterministic probes — not an LLM policy engine.
 
-Live lake: `ddl/trino_iceberg/retirement_distributions_*.sql` for application tables. Shared operational tables: `ddl/trino_iceberg/01_agent_ops.sql`. Audit and evidence rows use `pack_id` `retirement_distributions` and `entry_id` equal to the distribution request id. The bundle is `agent_bundles/finserv-copilot`. Its MCP server is `entry-ops-mcp`. Fixture JSON stays golden for `packages/entry-ops-core/tests/test_packs.py`.
+Live lake: `ddl/trino_iceberg/retirement_distributions_*.sql` for application tables. Shared operational tables: `ddl/trino_iceberg/01_agent_ops.sql`. Audit, evidence, document, and outbound-message rows use `pack_id` `retirement_distributions` and `entry_id` equal to the distribution request id. The bundle is `agent_bundles/finserv-copilot`. Its MCP server is `entry-ops-mcp`. Fixture JSON stays golden for `packages/entry-ops-core/tests/test_packs.py`.
 
 | Case | Story | Route |
 |---|---|---|
@@ -39,6 +39,26 @@ Sub-agent prompts are `agent_bundles/finserv-copilot/agents/`.
 Please process claim 7002.
 ```
 
-Expect `next_step=RequestSubstantiation`, `lane=CUSTOMER_REMEDIATION`, `coworker=Client Communications Agent`, `write=send_client_notice`, probe **R2.2**. Catalog notice copy lists medical bills and hardship attestation from `required_docs`.
+Expect `next_step=RequestSubstantiation`, `lane=CUSTOMER_REMEDIATION`, `coworker=Client Communications Agent`, `write=send_client_notice`, probe **R2.2**. Catalog notice copy lists medical bills and hardship attestation from `required_docs`. `send_client_notice` saves the letter on `"iceberg-base"."agent_ops".entry_document` and inserts `"iceberg-base"."agent_ops".outbound_message` with `purpose_code = 'REQUEST_SUBSTANTIATION'`.
+
+```sql
+SELECT message_id, purpose_code, channel_code, document_id, run_id
+FROM "iceberg-base"."agent_ops".outbound_message
+WHERE pack_id = 'retirement_distributions' AND entry_id = '7002'
+ORDER BY created_at DESC
+LIMIT 1;
+
+SELECT document_id, doc_type, content_uri, sha256
+FROM "iceberg-base"."agent_ops".entry_document
+WHERE pack_id = 'retirement_distributions' AND entry_id = '7002' AND doc_type = 'letter'
+ORDER BY created_at DESC
+LIMIT 1;
+```
+
+The process turn saves the notice and does not open Canvas. To preview that draft:
+
+```text
+Show this in Canvas.
+```
 
 After a playbook change, rebuild the bundle with `scripts/build_awc_bundles.py`. Do not point this bundle at the claims pack.

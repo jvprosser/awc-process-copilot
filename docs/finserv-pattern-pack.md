@@ -2,7 +2,7 @@
 
 Retirement distributions and rollovers use the same control plane as claims. The orchestrator calls `intake_and_route` for a named id. These packs have no `view_qa_exemplars`, so `query_view_for_question` returns `supported: false`. The playbook chooses the lane. A specialist calls `run_named_query` and `run_named_write`.
 
-The server is `entry-ops-mcp` for every pack. Distributions use Trino schema `retirement_distributions` for application tables. Audit, evidence, checkpoints, and documents live in shared `"iceberg-base"."agent_ops"` with `pack_id` `retirement_distributions`. Rollovers are `package: fixtures` and do not open Trino. The bundle is `agent_bundles/finserv-copilot`.
+The server is `entry-ops-mcp` for every pack. Distributions use Trino schema `retirement_distributions` for application tables. Audit, evidence, checkpoints, documents, and outbound messages live in shared `"iceberg-base"."agent_ops"` with `pack_id` `retirement_distributions`. Rollovers are `package: fixtures` and do not open Trino. The bundle is `agent_bundles/finserv-copilot`.
 
 Control-plane architecture: [`architecture.md`](architecture.md). Pack layout: [`packs/README.md`](../packs/README.md).
 

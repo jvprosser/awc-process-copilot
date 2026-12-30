@@ -68,10 +68,10 @@ def test_get_subrogation_view_shapes():
 def test_get_pd_view_shapes():
     def fake(sql: str):
         select = _select_list(sql)
-        if "entry_checkpoint_response" in sql:
-            assert "incident_report_number" in sql
-            assert "pack_id = 'claims'" in sql
-            assert "entry_id = '401'" in sql
+        if "TRIM(report_number) AS incident_report_number" in sql:
+            assert "police_report" in sql
+            assert "entry_checkpoint_response" not in sql
+            assert "LIMIT 1" in sql
             assert "to_phone" not in sql
             return [{"incident_report_number": "SPD-25-11887"}]
         if "outbound_message" in sql:
@@ -87,6 +87,10 @@ def test_get_pd_view_shapes():
             assert "police_report_id" not in select
             assert "loss_event_id" not in select
             assert "agency_party_id" not in select
+            assert "narrative_summary IS NOT NULL" in sql
+            assert "TRIM(narrative_summary) <> ''" in sql
+            assert "report_datetime IS NOT NULL" in sql
+            assert "report_date IS NOT NULL" not in sql
             return [
                 {
                     "report_number": "PD-301",

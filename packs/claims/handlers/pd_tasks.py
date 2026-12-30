@@ -78,16 +78,15 @@ LIMIT 1
 """.strip()
 
 
-def intake_incident_number_sql(claim_id: int) -> str:
+def intake_incident_number_sql(claim_id: int, database: str) -> str:
+    db = validate_ident(database, "database")
     return f"""
-SELECT TRIM(response_value) AS incident_report_number
-FROM {_ops_table("entry_checkpoint_response")}
-WHERE pack_id = 'claims'
-  AND entry_id = {sql_quote(str(int(claim_id)))}
-  AND checkpoint_key = 'incident_report_number'
-  AND response_value IS NOT NULL
-  AND TRIM(response_value) <> ''
-ORDER BY created_at DESC
+SELECT TRIM(report_number) AS incident_report_number
+FROM {qualify(db)}.police_report
+WHERE claim_id = {int(claim_id)}
+  AND report_number IS NOT NULL
+  AND TRIM(report_number) <> ''
+ORDER BY created_at DESC, police_report_id DESC
 LIMIT 1
 """.strip()
 
@@ -220,7 +219,7 @@ def create_pd_task(
     if task_type == "REQUEST_POLICE_REPORT":
         qr = _need_query(query_rows)
         try:
-            intake_rows = qr(intake_incident_number_sql(cid))
+            intake_rows = qr(intake_incident_number_sql(cid, db))
         except Exception as exc:
             return json.dumps({"error": str(exc), "run_id": rid, "database": db})
         incident = (intake_rows[0].get("incident_report_number") if intake_rows else None)

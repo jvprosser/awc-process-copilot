@@ -13,7 +13,7 @@ Probe order (first match wins): R2.0 `CollectIncidentReportNumber` → R2.0b `Wa
 
 | Snapshot | Lake | User says | Expect |
 |---|---|---|---|
-| A0 | no police, no intake number, no collect SMS | Please process claim 401. | `CollectIncidentReportNumber` / R2.0; SMS to `+1-555-0101` |
+| A0 | no police, no intake number, no collect SMS | Please process claim 401. | `CollectIncidentReportNumber` / R2.0; collect SMS on `outbound_message` |
 | A0b | no police, no intake number, collect SMS on file | Please process claim 401. | `WaitForIncidentNumber` / R2.0b; no second SMS |
 | A1 | intake `SPD-25-11887`, no police | Please process claim 401. | `RequestPoliceReport` / R2.1; letter/task cite **SPD-25-11887** not 401 |
 | B | police present, no fault | Please process claim 401. | `DetermineFault` / R2.2 |
@@ -32,7 +32,7 @@ Skip if already done this session. These checks are for the operator, not the ha
 3. Operator check, from a specialist that has `run_named_query`: `op` `list`, `pack_id` `claims`. The list must include `get_pd_view` and `create_pd_task`.
 4. `packs/claims/playbook/playbook.yaml` has **R2.0** `CollectIncidentReportNumber` then **R2.0b** `WaitForIncidentNumber` before R2.1.
 5. The PD sub-agent is `agent_bundles/claims-copilot/agents/pd-claims-agent.md`. It may call `run_named_query`, `run_named_write`, and `save_entry_artifact`. `create_pd_task` saves the collect SMS when `sms_written` is true. The police-report letter is written on `RequestPoliceReport` from the incident number.
-6. In Trino, apply the shared operational tables once from [`ddl/trino_iceberg/01_agent_ops.sql`](../ddl/trino_iceberg/01_agent_ops.sql). Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_iceberg.sql`](../ddl/trino_iceberg/car_insurance_claims_iceberg.sql). PD work items land on `"iceberg-base"."agent_ops".agent_run_audit` with `pack_id = 'claims'` and `entry_id = '401'`. Saved SMS and letters land on `"iceberg-base"."agent_ops".entry_document`. Collect SMS rows land on `"iceberg-base"."agent_ops".outbound_message`. Incident numbers land on `"iceberg-base"."agent_ops".entry_checkpoint_response`.
+6. In Trino, apply the shared operational tables once from [`ddl/trino_iceberg/01_agent_ops.sql`](../ddl/trino_iceberg/01_agent_ops.sql). Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_iceberg.sql`](../ddl/trino_iceberg/car_insurance_claims_iceberg.sql). PD work items land on `"iceberg-base"."agent_ops".agent_run_audit` with `pack_id = 'claims'` and `entry_id = '401'`. Saved SMS and letters land on `"iceberg-base"."agent_ops".entry_document`. Collect SMS rows land on `"iceberg-base"."agent_ops".outbound_message`. Incident numbers land on `"iceberg-base"."car_insurance_claims".police_report.report_number`.
 
 ---
 
@@ -50,18 +50,14 @@ WHERE pack_id = 'claims' AND entry_id = '401';
 
 DELETE FROM "iceberg-base"."agent_ops".outbound_message WHERE pack_id = 'claims' AND entry_id = '401';
 
-DELETE FROM "iceberg-base"."agent_ops".entry_checkpoint_response WHERE pack_id = 'claims' AND entry_id = '401' AND checkpoint_key = 'incident_report_number';
-
 DELETE FROM "iceberg-base"."car_insurance_claims".police_report
 WHERE claim_id = 401;
 
 DELETE FROM "iceberg-base"."car_insurance_claims".fault_determination
 WHERE claim_id = 401;
 
--- expect 0, 0, 0, 0, 0, 0
+-- expect 0, 0, 0, 0, 0
 SELECT COUNT(*) FROM "iceberg-base"."car_insurance_claims".police_report WHERE claim_id = 401;
-SELECT COUNT(*) FROM "iceberg-base"."agent_ops".entry_checkpoint_response
-WHERE pack_id = 'claims' AND entry_id = '401' AND checkpoint_key = 'incident_report_number';
 SELECT COUNT(*) FROM "iceberg-base"."agent_ops".outbound_message
 WHERE pack_id = 'claims' AND entry_id = '401';
 SELECT COUNT(*) FROM "iceberg-base"."car_insurance_claims".fault_determination WHERE claim_id = 401;
@@ -113,13 +109,19 @@ WHERE pack_id = 'claims' AND entry_id = '401'
   AND json_extract_scalar(json_parse(payload_json), '$.task_type_code') = 'COLLECT_INCIDENT_NUMBER';
 ```
 
-The agent does **not** insert the incident-number checkpoint. The policyholder (you, in Trino) does that next.
+The process turn saves the SMS draft and does not open Canvas. To preview that draft:
+
+```text
+Show this in Canvas.
+```
+
+The agent does **not** insert the incident-number stub on `police_report`. The policyholder (you, in Trino) does that next.
 
 ---
 
 ## 2b. Snapshot A0b — `WaitForIncidentNumber`
 
-Leave the SMS row in place. Do **not** insert the incident-number checkpoint yet. New user message:
+Leave the SMS row in place. Do **not** insert the incident-number stub yet. New user message:
 
 ```text
 Please process claim 401.
@@ -139,22 +141,22 @@ WHERE pack_id = 'claims' AND entry_id = '401'
 
 ## 3. Policyholder reply — incident number on file
 
-This is the app update. Do **not** `UPDATE` if the table is empty — `INSERT` the intake row.
+This is the app update. Do **not** `UPDATE` if the table is empty — `INSERT` the intake stub. The stub keeps `report_date` set and leaves official-report details `NULL`, so `has_incident_report_number` is true and `has_police_report` stays false.
 
 ```sql
-INSERT INTO "iceberg-base"."agent_ops".entry_checkpoint_response (
-  checkpoint_id, pack_id, entry_id, checkpoint_key, response_value,
-  response_notes, reason_code, responded_by, run_id, created_at
-) VALUES (
-  'chk-claims-401-incident', 'claims', '401', 'incident_report_number',
-  'SPD-25-11887', NULL, NULL, 'portal:claimant', 'demo-401-intake', CURRENT_TIMESTAMP
-);
+INSERT INTO "iceberg-base"."car_insurance_claims".police_report
+SELECT CAST(5300 AS BIGINT), CAST(301 AS BIGINT), CAST(401 AS BIGINT),
+       'SPD-25-11887', CAST(NULL AS VARCHAR), CAST(NULL AS BIGINT),
+       CAST(NULL AS TIMESTAMP), CAST('2025-06-15' AS DATE),
+       CAST(NULL AS BIGINT), CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR),
+       CURRENT_TIMESTAMP;
 
-SELECT response_value AS incident_report_number, responded_by, run_id
-FROM "iceberg-base"."agent_ops".entry_checkpoint_response
-WHERE pack_id = 'claims' AND entry_id = '401'
-  AND checkpoint_key = 'incident_report_number'
-ORDER BY created_at DESC
+SELECT TRIM(report_number) AS incident_report_number, report_date
+FROM "iceberg-base"."car_insurance_claims".police_report
+WHERE claim_id = 401
+  AND report_number IS NOT NULL
+  AND TRIM(report_number) <> ''
+ORDER BY created_at DESC, police_report_id DESC
 LIMIT 1;
 -- expect SPD-25-11887
 ```
@@ -188,15 +190,32 @@ WHERE pack_id = 'claims' AND entry_id = '401'
 SELECT run_id, pack_id, entry_id, event_type, next_step, agent_role
 FROM "iceberg-base"."agent_ops".agent_run_audit
 WHERE pack_id = 'claims' AND entry_id = '401' AND next_step = 'RequestPoliceReport';
+
+SELECT document_id, doc_type, content_uri, sha256
+FROM "iceberg-base"."agent_ops".entry_document
+WHERE pack_id = 'claims' AND entry_id = '401' AND doc_type = 'letter'
+ORDER BY created_at DESC
+LIMIT 1;
 ```
 
-The agent does **not** insert a `police_report` row. You do that next.
+The process turn saves the police-report letter and does not open Canvas. To preview that draft:
+
+```text
+Show this in Canvas.
+```
+
+The agent does **not** replace the intake stub with the official report. You do that next.
 
 ---
 
 ## 5. Advance lake — police present, still no fault
 
+Delete the intake stub, then insert the official report. Do **not** `UPDATE` the stub row.
+
 ```sql
+DELETE FROM "iceberg-base"."car_insurance_claims".police_report
+WHERE police_report_id = 5300;
+
 INSERT INTO "iceberg-base"."car_insurance_claims".police_report
 SELECT CAST(5301 AS BIGINT), CAST(301 AS BIGINT), CAST(401 AS BIGINT),
        'SPD-25-11887', 'Springfield Police Department', CAST(12 AS BIGINT),

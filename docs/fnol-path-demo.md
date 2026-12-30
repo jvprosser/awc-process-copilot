@@ -99,7 +99,6 @@ WHERE (pack_id = 'fnol' AND entry_id IN ('88', '80088'))
 DELETE FROM "iceberg-base"."agent_ops".entry_document
 WHERE entry_id = '80088' AND pack_id IN ('fnol', 'claims');
 DELETE FROM "iceberg-base"."agent_ops".outbound_message WHERE pack_id = 'claims' AND entry_id = '80088';
-DELETE FROM "iceberg-base"."agent_ops".entry_checkpoint_response WHERE pack_id = 'claims' AND entry_id = '80088' AND checkpoint_key = 'incident_report_number';
 DELETE FROM "iceberg-base"."car_insurance_claims".police_report WHERE claim_id = 80088;
 DELETE FROM "iceberg-base"."car_insurance_claims".fault_determination WHERE claim_id = 80088;
 DELETE FROM "iceberg-base"."car_insurance_claims".claim_reserve WHERE claim_id = 80088;
@@ -152,23 +151,64 @@ New user message (same Orchestrator chat is fine). Do not re-run FNOL F* probes.
 Please process claim 80088.
 ```
 
-**A0** `CollectIncidentReportNumber` / R2.0 / SMS to **`+1-555-0188`**. Then leave the SMS; chat again → **A0b** `WaitForIncidentNumber`. Insert intake, chat → **A1** `RequestPoliceReport` citing **SPD-26-88088**. Insert police, chat → **B** `DetermineFault`. Insert fault, chat → **C** `PdClaimsReview`. Pattern: [pd-path-demo.md](pd-path-demo.md) with `401` → `80088`, phone `+1-555-0101` → `+1-555-0188`, incident `SPD-25-11887` → `SPD-26-88088`, `run_id` `demo-80088-e2e`.
+**A0** `CollectIncidentReportNumber` / R2.0 / collect SMS on `"iceberg-base"."agent_ops".outbound_message`. Then leave the SMS; chat again → **A0b** `WaitForIncidentNumber`. Insert intake, chat → **A1** `RequestPoliceReport` citing **SPD-26-88088**. Insert police, chat → **B** `DetermineFault`. Insert fault, chat → **C** `PdClaimsReview`. Pattern: [pd-path-demo.md](pd-path-demo.md) with `401` → `80088`, incident `SPD-25-11887` → `SPD-26-88088`, `run_id` `demo-80088-e2e`.
 
-Intake (after A0b):
+After A0:
 
 ```sql
-INSERT INTO "iceberg-base"."agent_ops".entry_checkpoint_response (
-  checkpoint_id, pack_id, entry_id, checkpoint_key, response_value,
-  response_notes, reason_code, responded_by, run_id, created_at
-) VALUES (
-  'chk-claims-80088-incident', 'claims', '80088', 'incident_report_number',
-  'SPD-26-88088', NULL, NULL, 'portal:claimant', 'demo-80088-intake', CURRENT_TIMESTAMP
-);
+SELECT message_id, purpose_code, channel_code, recipient_sha256, document_id, run_id
+FROM "iceberg-base"."agent_ops".outbound_message
+WHERE pack_id = 'claims' AND entry_id = '80088'
+ORDER BY created_at DESC
+LIMIT 1;
+-- expect COLLECT_INCIDENT_REPORT_NUMBER, recipient_sha256, document_id
+
+SELECT document_id, doc_type, content_uri, sha256
+FROM "iceberg-base"."agent_ops".entry_document
+WHERE pack_id = 'claims' AND entry_id = '80088' AND doc_type = 'sms'
+ORDER BY created_at DESC
+LIMIT 1;
 ```
 
-Police (after A1). `loss_event_id` **388**, location **588**:
+The A0 process turn saves the SMS draft and does not open Canvas. To preview that draft:
+
+```text
+Show this in Canvas.
+```
+
+Intake (after A0b). Stub `police_report_id` **5380**; official-report details stay `NULL`:
 
 ```sql
+INSERT INTO "iceberg-base"."car_insurance_claims".police_report
+SELECT CAST(5380 AS BIGINT), CAST(388 AS BIGINT), CAST(80088 AS BIGINT),
+       'SPD-26-88088', CAST(NULL AS VARCHAR), CAST(NULL AS BIGINT),
+       CAST(NULL AS TIMESTAMP), CAST('2026-10-20' AS DATE),
+       CAST(NULL AS BIGINT), CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR),
+       CURRENT_TIMESTAMP;
+```
+
+After A1, confirm the police-report letter:
+
+```sql
+SELECT document_id, doc_type, content_uri, sha256
+FROM "iceberg-base"."agent_ops".entry_document
+WHERE pack_id = 'claims' AND entry_id = '80088' AND doc_type = 'letter'
+ORDER BY created_at DESC
+LIMIT 1;
+```
+
+The A1 process turn saves the police-report letter and does not open Canvas. To preview that draft:
+
+```text
+Show this in Canvas.
+```
+
+Police (after A1). Delete stub **5380**, then insert official report **5388**. `loss_event_id` **388**, location **588**:
+
+```sql
+DELETE FROM "iceberg-base"."car_insurance_claims".police_report
+WHERE police_report_id = 5380;
+
 INSERT INTO "iceberg-base"."car_insurance_claims".police_report
 SELECT CAST(5388 AS BIGINT), CAST(388 AS BIGINT), CAST(80088 AS BIGINT),
        'SPD-26-88088', 'Springfield Police Department', CAST(12 AS BIGINT),
