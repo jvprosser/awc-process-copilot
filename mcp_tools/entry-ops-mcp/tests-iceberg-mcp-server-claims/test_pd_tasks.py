@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 import sys
@@ -9,6 +10,19 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packs" / "claims" / "handlers"))
 import pd_tasks
+
+_PHONE = "+1-555-0101"
+_PHONE_SHA = hashlib.sha256(_PHONE.encode("utf-8")).hexdigest()
+
+
+def _sms_save(*_args, **_kwargs):
+    return {
+        "ok": True,
+        "document_id": "doc-claims-401-sms",
+        "content_uri": "stub://claims/claim/401/sms",
+        "object_version_id": "stub-v1",
+        "sha256": "sms123",
+    }
 
 
 def _audit_payload(sql: str) -> dict:
@@ -92,16 +106,18 @@ def test_create_pd_task_reports_audit_failure():
     assert "audit table missing" in payload["error"]
 
 
-def test_create_pd_task_reports_sms_failure():
+def test_create_pd_task_reports_sms_failure(monkeypatch):
+    monkeypatch.setattr("entry_ops_mcp.document_store.save_entry_document", _sms_save)
+
     def fake_dml(sql: str):
-        if "claim_outbound_message" in sql:
+        if "outbound_message" in sql:
             return "Error: sms insert failed"
         return "OK"
 
     def fake_query(sql: str):
-        if "claim_outbound_message" in sql:
+        if "outbound_message" in sql:
             return []
-        return [{"phone_number": "+1-555-0101"}]
+        return [{"phone_number": _PHONE}]
 
     raw = pd_tasks.create_pd_task(
         "demo-401-pd",
@@ -114,6 +130,46 @@ def test_create_pd_task_reports_sms_failure():
     assert payload["ok"] is False
     assert payload["table"] == "agent_run_audit"
     assert payload["sms_written"] is False
+
+
+def test_create_pd_task_collect_fails_closed_on_sms_save(monkeypatch):
+    captured: list[str] = []
+
+    def boom(*_args, **_kwargs):
+        raise OSError("sms path missing")
+
+    monkeypatch.setattr("entry_ops_mcp.document_store.save_entry_document", boom)
+    raw = pd_tasks.create_pd_task(
+        "demo-401-pd",
+        json.dumps({"claim_id": "401", "task_type_code": "COLLECT_INCIDENT_NUMBER"}),
+        "car_insurance_claims",
+        query_rows=lambda sql: [] if "outbound_message" in sql else [{"phone_number": _PHONE}],
+        execute_dml=lambda sql: captured.append(sql) or "OK",
+    )
+    payload = json.loads(raw)
+    assert payload["ok"] is False
+    assert payload["sms_written"] is False
+    assert payload["audit_written"] is False
+    assert captured == []
+
+
+def test_create_pd_task_collect_fails_closed_when_sms_save_not_ok(monkeypatch):
+    captured: list[str] = []
+    monkeypatch.setattr(
+        "entry_ops_mcp.document_store.save_entry_document",
+        lambda *_args, **_kwargs: {"ok": False, "error": "CDF outbound HTTP 401"},
+    )
+    raw = pd_tasks.create_pd_task(
+        "demo-401-pd",
+        json.dumps({"claim_id": "401", "task_type_code": "COLLECT_INCIDENT_NUMBER"}),
+        "car_insurance_claims",
+        query_rows=lambda sql: [] if "outbound_message" in sql else [{"phone_number": _PHONE}],
+        execute_dml=lambda sql: captured.append(sql) or "OK",
+    )
+    payload = json.loads(raw)
+    assert payload["ok"] is False
+    assert payload["error"] == "CDF outbound HTTP 401"
+    assert captured == []
 
 
 def test_create_pd_task_reports_letter_failure(monkeypatch):
@@ -175,19 +231,25 @@ def test_create_pd_task_requires_claim_id():
     assert "claim_id" in json.loads(raw)["error"]
 
 
-def test_create_pd_task_collect_sends_sms():
+def test_create_pd_task_collect_sends_sms(monkeypatch):
     captured: list[str] = []
+    saved_calls: list[tuple] = []
 
     def fake_dml(sql: str):
         captured.append(sql)
         return "OK"
 
     def fake_query(sql: str):
-        if "claim_outbound_message" in sql:
+        if "outbound_message" in sql:
             return []
         assert "phone_number" in sql
-        return [{"phone_number": "+1-555-0101"}]
+        return [{"phone_number": _PHONE}]
 
+    def fake_save(*args, **kwargs):
+        saved_calls.append((args, kwargs))
+        return _sms_save()
+
+    monkeypatch.setattr("entry_ops_mcp.document_store.save_entry_document", fake_save)
     raw = pd_tasks.create_pd_task(
         "demo-401-pd",
         json.dumps({"claim_id": "401", "task_type_code": "COLLECT_INCIDENT_NUMBER"}),
@@ -198,44 +260,60 @@ def test_create_pd_task_collect_sends_sms():
     payload = json.loads(raw)
     assert payload["ok"] is True
     assert payload["next_step"] == "CollectIncidentReportNumber"
-    assert payload["to_phone"] == "+1-555-0101"
-    assert "claims app" in payload["sms_body"]
-    assert payload["sms_table"] == "claim_outbound_message"
+    assert "to_phone" not in payload
+    assert "sms_body" not in payload
+    assert "sms_table" not in payload
     assert payload["sms_written"] is True
     assert payload["sms_already_sent"] is False
     assert payload["table"] == "agent_run_audit"
-    assert any("claim_outbound_message" in s for s in captured)
+    assert payload["recipient_sha256"] == _PHONE_SHA
+    assert payload["document_id"] == "doc-claims-401-sms"
+    assert payload["sha256"] == "sms123"
+    assert isinstance(payload["message_id"], str)
     assert len(captured) == 2
-    assert 'INSERT INTO "iceberg-base"."car_insurance_claims".claim_outbound_message' in captured[0]
+    assert 'INSERT INTO "iceberg-base"."agent_ops".outbound_message' in captured[0]
+    assert f"'{payload['message_id']}'" in captured[0]
+    assert _PHONE not in captured[0]
+    assert "body_text" not in captured[0]
     assert 'INSERT INTO "iceberg-base"."agent_ops".agent_run_audit' in captured[1]
-    assert "401" not in payload["sms_body"]
-    assert "CLM-" not in payload["sms_body"]
+    assert saved_calls[0][0][:5] == ("claims", "claim", 401, "demo-401-pd", "sms")
+    assert saved_calls[0][1]["sms_written"] is True
     audit = _audit_payload(captured[1])
     assert audit["sms_written"] is True
+    assert audit["recipient_sha256"] == _PHONE_SHA
+    assert audit["document_id"] == "doc-claims-401-sms"
+    assert "to_phone" not in audit
+    assert "sms_body" not in audit
     assert audit["incident_report_number"] is None
     assert audit["loss_event_id"] is None
     assert audit["due_date"] is None
 
 
-def test_create_pd_task_collect_skips_second_sms():
+def test_create_pd_task_collect_skips_second_sms(monkeypatch):
     captured: list[str] = []
+    saved_calls: list[tuple] = []
 
     def fake_dml(sql: str):
         captured.append(sql)
         return "OK"
 
     def fake_query(sql: str):
-        if "claim_outbound_message" in sql:
+        if "outbound_message" in sql:
             return [
                 {
-                    "message_id": 9,
-                    "to_phone": "+1-555-0101",
-                    "body_text": "Please open the claims app and enter the police incident report number so we can request the exchange slip from the agency.",
+                    "message_id": "sms-claims-401-collect",
+                    "recipient_sha256": _PHONE_SHA,
+                    "document_id": "doc-claims-401-sms",
                     "run_id": "demo-401-first",
                 }
             ]
         raise AssertionError(f"unexpected query: {sql}")
 
+    def fake_save(*args, **kwargs):
+        saved_calls.append((args, kwargs))
+        return _sms_save()
+
+    monkeypatch.setattr("entry_ops_mcp.document_store.save_entry_document", fake_save)
     raw = pd_tasks.create_pd_task(
         "demo-401-again",
         json.dumps({"claim_id": "401", "task_type_code": "COLLECT_INCIDENT_NUMBER"}),
@@ -247,11 +325,17 @@ def test_create_pd_task_collect_skips_second_sms():
     assert payload["ok"] is True
     assert payload["sms_written"] is False
     assert payload["sms_already_sent"] is True
-    assert payload["to_phone"] == "+1-555-0101"
-    assert "claims app" in payload["sms_body"]
-    assert not any('INSERT INTO "iceberg-base"."car_insurance_claims".claim_outbound_message' in s for s in captured)
+    assert "to_phone" not in payload
+    assert "sms_body" not in payload
+    assert payload["message_id"] == "sms-claims-401-collect"
+    assert payload["recipient_sha256"] == _PHONE_SHA
+    assert saved_calls == []
+    assert not any('INSERT INTO "iceberg-base"."agent_ops".outbound_message' in s for s in captured)
     assert len(captured) == 1
     assert 'INSERT INTO "iceberg-base"."agent_ops".agent_run_audit' in captured[0]
+    audit = _audit_payload(captured[0])
+    assert audit["sms_already_sent"] is True
+    assert "to_phone" not in audit
 
 
 def test_create_pd_task_request_ok_without_incident_number(tmp_path, monkeypatch):

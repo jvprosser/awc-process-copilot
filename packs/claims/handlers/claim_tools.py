@@ -168,8 +168,6 @@ def get_claim_routing_signals(
                 "claim",
                 "police_report",
                 "fault_determination",
-                "claim_police_intake",
-                "claim_outbound_message",
             ):
                 try:
                     refresh_table(db, table)

@@ -11,11 +11,10 @@ from entry_ops_mcp.audit_writer import (
     insert_audit_event_sql,
     validate_run_id,
 )
+from entry_ops_mcp.sql_utils import get_agent_ops_schema
 from sql import (
     insert_decline_sql,
-    insert_enrichment_sql,
     insert_quote_sql,
-    insert_referral_sql,
     update_submission_status_sql,
 )
 from uw_tools import load_snapshot
@@ -227,6 +226,53 @@ def _audit_and_write(
     )
 
 
+def _audit_only(
+    *,
+    dml: DmlFn,
+    rid: str,
+    snap: dict[str, Any],
+    probe_id: str,
+    payload_extra: dict[str, Any],
+) -> str:
+    meta = _META[probe_id]
+    audit_event = {
+        "run_id": rid,
+        "claim_id": str(snap["submission_id"]),
+        "event_type": meta["next_step"],
+        "next_step": meta["next_step"],
+        "agent_role": meta["agent_role"],
+        "lane": meta["lane"],
+        "terminal": meta["terminal"],
+        "reason_probe_ids": [probe_id],
+        "payload_json": {
+            "playbook_version": PLAYBOOK_VERSION,
+            "probe_id": probe_id,
+            "cel": PROBE_CEL[probe_id],
+            "snapshot": snap,
+            **payload_extra,
+        },
+    }
+    audit_sql = insert_audit_event_sql("underwriting", audit_event)
+    audit_result = dml(audit_sql)
+    ops = get_agent_ops_schema()
+    if isinstance(audit_result, str) and audit_result.startswith("Error:"):
+        return _error(audit_result, run_id=rid, database=ops, table="agent_run_audit")
+    return json.dumps(
+        {
+            "ok": True,
+            "run_id": rid,
+            "claim_id": snap["submission_id"],
+            "submission_id": snap["submission_id"],
+            "database": ops,
+            "table": "agent_run_audit",
+            "audit_table": "agent_run_audit",
+            "playbook_version": PLAYBOOK_VERSION,
+            "probe_id": probe_id,
+            **payload_extra,
+        }
+    )
+
+
 def write_submission_decline(
     run_id: str,
     event_json: str,
@@ -297,15 +343,18 @@ def write_data_enrichment_request(
         "provider_type": provider,
         "run_id": rid,
     }
-    return _audit_and_write(
+    return _audit_only(
         dml=_need_dml(execute_dml),
-        db=db,
         rid=rid,
         snap=snap,
         probe_id=probe_id,
-        business_sql=insert_enrichment_sql(db, row),
-        table="data_enrichment_request",
-        payload_extra={"provider_type": provider, "enrichment_id": row["enrichment_id"]},
+        payload_extra={
+            "work_item_kind": "data_enrichment_request",
+            "enrichment_id": row["enrichment_id"],
+            "submission_id": row["submission_id"],
+            "provider_type": provider,
+            "run_id": rid,
+        },
     )
 
 
@@ -333,15 +382,18 @@ def write_referral_queue(
         "queue_code": "SENIOR_UW",
         "run_id": rid,
     }
-    return _audit_and_write(
+    return _audit_only(
         dml=_need_dml(execute_dml),
-        db=db,
         rid=rid,
         snap=snap,
         probe_id=probe_id,
-        business_sql=insert_referral_sql(db, row),
-        table="referral_queue",
-        payload_extra={"queue_code": "SENIOR_UW", "referral_id": row["referral_id"]},
+        payload_extra={
+            "work_item_kind": "referral_queue",
+            "referral_id": row["referral_id"],
+            "submission_id": row["submission_id"],
+            "queue_code": "SENIOR_UW",
+            "run_id": rid,
+        },
     )
 
 

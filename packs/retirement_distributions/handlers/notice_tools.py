@@ -15,7 +15,7 @@ from entry_ops_mcp.audit_writer import (
 from dist_tools import _parse_required_docs
 from sql import (
     distribution_exception_view_sql,
-    insert_outbound_notice_sql,
+    insert_outbound_message_sql,
     validate_ident,
 )
 
@@ -47,9 +47,8 @@ def _default_database(database: str | None) -> str:
     return database or os.getenv("IMPALA_DATABASE", "retirement_distributions")
 
 
-def _notice_id(run_id: str, claim_id: str, purpose: str) -> int:
-    digest = hashlib.sha256(f"{run_id}:{claim_id}:{purpose}".encode()).hexdigest()
-    return int(digest[:15], 16)
+def _message_id(run_id: str, claim_id: str, purpose: str) -> str:
+    return hashlib.sha256(f"{run_id}:{claim_id}:{purpose}".encode()).hexdigest()[:16]
 
 
 def _need_dml(execute_dml: DmlFn | None) -> DmlFn:
@@ -144,16 +143,56 @@ def send_client_notice(
     else:
         text = _SELF_CERT_BODY
 
+    channel_code = str(body.get("channel_code") or "LETTER")
+    message_id = _message_id(rid, str(claim_id), purpose)
+    from entry_ops_mcp.document_store import save_entry_document
+
+    try:
+        saved = save_entry_document(
+            "retirement_distributions",
+            "distribution",
+            cid,
+            rid,
+            "letter",
+            text,
+            playbook_required=True,
+        )
+    except (OSError, ValueError) as exc:
+        return json.dumps(
+            {
+                "ok": False,
+                "error": str(exc),
+                "run_id": rid,
+                "database": db,
+                "audit_written": False,
+            }
+        )
+    if not saved.get("ok"):
+        return json.dumps(
+            {
+                "ok": False,
+                "error": saved.get("error") or "notice document save failed",
+                "run_id": rid,
+                "database": db,
+                "audit_written": False,
+            }
+        )
+    document_id = saved.get("document_id")
+    content_uri = saved.get("content_uri")
+    object_version_id = saved.get("object_version_id")
+    sha256 = saved.get("sha256")
     row = {
-        "notice_id": _notice_id(rid, str(claim_id), purpose),
-        "distribution_request_id": cid,
+        "message_id": message_id,
+        "pack_id": "retirement_distributions",
+        "entry_id": str(cid),
         "purpose_code": purpose,
-        "channel_code": str(body.get("channel_code") or "LETTER"),
-        "body_text": text,
+        "channel_code": channel_code,
+        "recipient_sha256": None,
+        "document_id": document_id,
         "run_id": rid,
     }
     dml = _need_dml(execute_dml)
-    notice_sql = insert_outbound_notice_sql(db, row)
+    notice_sql = insert_outbound_message_sql(row)
     result = dml(notice_sql)
     if isinstance(result, str) and result.startswith("Error:"):
         return json.dumps({"error": result, "run_id": rid, "database": db})
@@ -167,9 +206,11 @@ def send_client_notice(
         "lane": "CUSTOMER_REMEDIATION",
         "terminal": False,
         "payload_json": {
-            "notice_id": row["notice_id"],
+            "message_id": message_id,
             "purpose_code": purpose,
-            "channel_code": row["channel_code"],
+            "channel_code": channel_code,
+            "document_id": document_id,
+            "sha256": sha256,
             "required_docs": required_docs,
         },
     }
@@ -182,8 +223,8 @@ def send_client_notice(
                 "error": audit_result,
                 "run_id": rid,
                 "database": db,
-                "table": "distribution_outbound_notice",
-                "notice_id": row["notice_id"],
+                "table": "outbound_message",
+                "message_id": message_id,
                 "audit_written": False,
             }
         )
@@ -192,13 +233,17 @@ def send_client_notice(
             "ok": True,
             "run_id": rid,
             "database": db,
-            "table": "distribution_outbound_notice",
+            "table": "outbound_message",
             "audit_table": "agent_run_audit",
-            "notice_id": row["notice_id"],
+            "message_id": message_id,
+            "entry_id": str(cid),
             "claim_id": cid,
             "purpose_code": purpose,
-            "channel_code": row["channel_code"],
-            "body_text": text,
+            "channel_code": channel_code,
+            "document_id": document_id,
+            "content_uri": content_uri,
+            "object_version_id": object_version_id,
+            "sha256": sha256,
             "required_docs": required_docs,
             "next_step": next_step,
             "agent_role": "ClientCommunicationsAgent",

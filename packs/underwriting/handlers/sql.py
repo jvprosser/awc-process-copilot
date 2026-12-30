@@ -661,25 +661,3 @@ def insert_quote_sql(database: str, row: dict[str, Any]) -> str:
     )
 
 
-def insert_enrichment_sql(database: str, row: dict[str, Any]) -> str:
-    db = validate_ident(database, "database")
-    return (
-        f"INSERT INTO {qualify(db)}.data_enrichment_request ("
-        "enrichment_id, submission_id, provider_type, run_id, created_at"
-        ") VALUES ("
-        f"{sql_quote(row['enrichment_id'])}, {sql_quote(row['submission_id'])}, "
-        f"{sql_quote(row['provider_type'])}, {sql_quote(row['run_id'])}, "
-        "CURRENT_TIMESTAMP)"
-    )
-
-
-def insert_referral_sql(database: str, row: dict[str, Any]) -> str:
-    db = validate_ident(database, "database")
-    return (
-        f"INSERT INTO {qualify(db)}.referral_queue ("
-        "referral_id, submission_id, queue_code, run_id, created_at"
-        ") VALUES ("
-        f"{sql_quote(row['referral_id'])}, {sql_quote(row['submission_id'])}, "
-        f"{sql_quote(row['queue_code'])}, {sql_quote(row['run_id'])}, "
-        "CURRENT_TIMESTAMP)"
-    )

@@ -9,7 +9,7 @@ Thinner ERISA / document-processing pack. Same intake sequence as claims and dis
 
 ## Bundle
 
-`scripts/build_awc_bundles.py` copies this pack, including `fixtures/`, into `agent_bundles/finserv-copilot`. Intake is `intake_and_route` with `pack_id` `retirement_rollovers` and `entry_type` `rollover`. Do not set `PACK_ROOT`. Fixture reads do not open Trino.
+`scripts/build_awc_bundles.py` copies this pack, including `fixtures/`, into `agent_bundles/finserv-copilot`. Intake is `intake_and_route` with `pack_id` `retirement_rollovers` and `entry_type` `rollover`. Do not set `PACK_ROOT`. Fixture reads do not open Trino, including `"iceberg-base"."agent_ops"`.
 
 Check: a specialist calls `run_named_query` with `pack_id` `retirement_rollovers` and `op` `list`. The list must include `get_rollover_spine` and must not include `get_claim_spine`.
 

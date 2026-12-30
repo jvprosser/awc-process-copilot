@@ -12,6 +12,7 @@ from entry_ops_mcp.audit_writer import (
     insert_audit_event_sql,
     validate_run_id,
 )
+from entry_ops_mcp.sql_utils import get_agent_ops_schema
 from claim_sql import qualify, sql_quote, validate_ident
 
 QueryFn = Callable[[str], list[dict[str, Any]]]
@@ -43,13 +44,25 @@ def _task_id(run_id: str, claim_id: str, task_type: str) -> int:
     return int(digest[:15], 16)
 
 
-def _message_id(run_id: str, claim_id: str, purpose: str) -> int:
-    digest = hashlib.sha256(f"{run_id}:{claim_id}:{purpose}".encode()).hexdigest()
-    return int(digest[:15], 16)
+def _message_id(run_id: str, claim_id: str, purpose: str) -> str:
+    return hashlib.sha256(f"{run_id}:{claim_id}:{purpose}".encode()).hexdigest()[:16]
 
 
 def _optional(value: Any) -> Any:
     return None if value in (None, "") else value
+
+
+def _recipient_sha256(phone: Any) -> str | None:
+    if phone in (None, ""):
+        return None
+    normalized = str(phone).strip()
+    if not normalized:
+        return None
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _ops_table(name: str) -> str:
+    return f"{qualify(get_agent_ops_schema())}.{name}"
 
 
 def insured_phone_sql(database: str, claim_id: int) -> str:
@@ -65,43 +78,43 @@ LIMIT 1
 """.strip()
 
 
-def intake_incident_number_sql(database: str, claim_id: int) -> str:
-    db = validate_ident(database, "database")
+def intake_incident_number_sql(claim_id: int) -> str:
     return f"""
-SELECT incident_report_number
-FROM {qualify(db)}.claim_police_intake
-WHERE claim_id = {int(claim_id)}
-  AND incident_report_number IS NOT NULL
-  AND TRIM(incident_report_number) <> ''
-ORDER BY collected_at DESC
+SELECT TRIM(response_value) AS incident_report_number
+FROM {_ops_table("entry_checkpoint_response")}
+WHERE pack_id = 'claims'
+  AND entry_id = {sql_quote(str(int(claim_id)))}
+  AND checkpoint_key = 'incident_report_number'
+  AND response_value IS NOT NULL
+  AND TRIM(response_value) <> ''
+ORDER BY created_at DESC
 LIMIT 1
 """.strip()
 
 
-def existing_collect_sms_sql(database: str, claim_id: int) -> str:
-    db = validate_ident(database, "database")
+def existing_collect_sms_sql(claim_id: int) -> str:
     return f"""
-SELECT message_id, to_phone, body_text, run_id
-FROM {qualify(db)}.claim_outbound_message
-WHERE claim_id = {int(claim_id)}
+SELECT message_id, recipient_sha256, document_id, run_id
+FROM {_ops_table("outbound_message")}
+WHERE pack_id = 'claims'
+  AND entry_id = {sql_quote(str(int(claim_id)))}
   AND purpose_code = '{_SMS_PURPOSE}'
 ORDER BY created_at DESC
 LIMIT 1
 """.strip()
 
 
-def insert_outbound_message_sql(database: str, row: dict[str, Any]) -> str:
-    db = validate_ident(database, "database")
+def insert_outbound_message_sql(row: dict[str, Any]) -> str:
     return (
-        f"INSERT INTO {qualify(db)}.claim_outbound_message ("
-        "message_id, claim_id, channel_code, to_phone, body_text, "
-        "purpose_code, run_id, created_at"
+        f"INSERT INTO {_ops_table('outbound_message')} ("
+        "message_id, pack_id, entry_id, purpose_code, channel_code, "
+        "recipient_sha256, document_id, run_id, created_at"
         ") VALUES ("
-        f"{int(row['message_id'])}, {int(row['claim_id'])}, "
+        f"{sql_quote(str(row['message_id']))}, {sql_quote(row['pack_id'])}, "
+        f"{sql_quote(str(row['entry_id']))}, {sql_quote(row['purpose_code'])}, "
         f"{sql_quote(row.get('channel_code') or 'SMS')}, "
-        f"{sql_quote(row.get('to_phone'))}, {sql_quote(row['body_text'])}, "
-        f"{sql_quote(row['purpose_code'])}, {sql_quote(row['run_id'])}, "
-        "CURRENT_TIMESTAMP"
+        f"{sql_quote(row.get('recipient_sha256'))}, {sql_quote(row.get('document_id'))}, "
+        f"{sql_quote(row['run_id'])}, CURRENT_TIMESTAMP"
         ")"
     )
 
@@ -184,7 +197,7 @@ def create_pd_task(
     incident = None
     sms_body = None
     sms_template = None
-    to_phone = None
+    recipient_sha256 = None
     sms_written = False
     sms_already_sent = False
     letter_subject = None
@@ -196,6 +209,7 @@ def create_pd_task(
     content_uri = None
     object_version_id = None
     sha256 = None
+    message_id = None
 
     if task_type == "COLLECT_INCIDENT_NUMBER":
         try:
@@ -206,7 +220,7 @@ def create_pd_task(
     if task_type == "REQUEST_POLICE_REPORT":
         qr = _need_query(query_rows)
         try:
-            intake_rows = qr(intake_incident_number_sql(db, cid))
+            intake_rows = qr(intake_incident_number_sql(cid))
         except Exception as exc:
             return json.dumps({"error": str(exc), "run_id": rid, "database": db})
         incident = (intake_rows[0].get("incident_report_number") if intake_rows else None)
@@ -224,30 +238,74 @@ def create_pd_task(
     if task_type == "COLLECT_INCIDENT_NUMBER":
         qr = _need_query(query_rows)
         try:
-            existing = qr(existing_collect_sms_sql(db, cid))
+            existing = qr(existing_collect_sms_sql(cid))
         except Exception as exc:
             return json.dumps({"error": str(exc), "run_id": rid, "database": db})
         if existing:
             sms_already_sent = True
-            sms_body = existing[0].get("body_text") or sms_template
-            to_phone = existing[0].get("to_phone")
+            sms_body = sms_template
+            message_id = existing[0].get("message_id")
+            recipient_sha256 = existing[0].get("recipient_sha256")
+            document_id = existing[0].get("document_id")
         else:
             try:
                 phone_rows = qr(insured_phone_sql(db, cid))
             except Exception as exc:
                 return json.dumps({"error": str(exc), "run_id": rid, "database": db})
             to_phone = phone_rows[0].get("phone_number") if phone_rows else None
+            recipient_sha256 = _recipient_sha256(to_phone)
             sms_body = sms_template
-            msg = {
-                "message_id": _message_id(rid, str(claim_id), _SMS_PURPOSE),
-                "claim_id": cid,
-                "channel_code": "SMS",
-                "to_phone": to_phone,
-                "body_text": sms_body,
-                "purpose_code": _SMS_PURPOSE,
-                "run_id": rid,
-            }
-            sms_sql = insert_outbound_message_sql(db, msg)
+            from entry_ops_mcp.document_store import save_entry_document
+
+            try:
+                saved = save_entry_document(
+                    "claims",
+                    "claim",
+                    cid,
+                    rid,
+                    "sms",
+                    sms_body,
+                    sms_written=True,
+                )
+            except (OSError, ValueError) as exc:
+                return json.dumps(
+                    {
+                        "ok": False,
+                        "error": str(exc),
+                        "run_id": rid,
+                        "database": db,
+                        "sms_written": False,
+                        "audit_written": False,
+                    }
+                )
+            if not saved.get("ok"):
+                return json.dumps(
+                    {
+                        "ok": False,
+                        "error": saved.get("error") or "sms document save failed",
+                        "run_id": rid,
+                        "database": db,
+                        "sms_written": False,
+                        "audit_written": False,
+                    }
+                )
+            document_id = saved.get("document_id")
+            content_uri = saved.get("content_uri")
+            object_version_id = saved.get("object_version_id")
+            sha256 = saved.get("sha256")
+            message_id = _message_id(rid, str(claim_id), _SMS_PURPOSE)
+            sms_sql = insert_outbound_message_sql(
+                {
+                    "message_id": message_id,
+                    "pack_id": "claims",
+                    "entry_id": str(cid),
+                    "channel_code": "SMS",
+                    "purpose_code": _SMS_PURPOSE,
+                    "recipient_sha256": recipient_sha256,
+                    "document_id": document_id,
+                    "run_id": rid,
+                }
+            )
             sms_result = dml(sms_sql)
             if isinstance(sms_result, str) and sms_result.startswith("Error:"):
                 return json.dumps(
@@ -287,6 +345,7 @@ def create_pd_task(
                     "table": "agent_run_audit",
                     "pd_task_id": pd_task_id,
                     "letter_written": False,
+                    "audit_written": False,
                 }
             )
         letter_written = bool(saved.get("ok"))
@@ -302,6 +361,7 @@ def create_pd_task(
                     "table": "agent_run_audit",
                     "pd_task_id": pd_task_id,
                     "letter_written": False,
+                    "audit_written": False,
                 }
             )
         document_id = saved.get("document_id")
@@ -326,7 +386,10 @@ def create_pd_task(
     )
     if task_type == "COLLECT_INCIDENT_NUMBER":
         payload_json["channel_code"] = "SMS"
-        payload_json["to_phone"] = to_phone
+        payload_json["recipient_sha256"] = recipient_sha256
+        payload_json["message_id"] = message_id
+        payload_json["document_id"] = document_id
+        payload_json["sha256"] = sha256
         payload_json["sms_written"] = sms_written
         payload_json["sms_already_sent"] = sms_already_sent
     if task_type == "REQUEST_POLICE_REPORT":
@@ -378,12 +441,15 @@ def create_pd_task(
     if incident:
         out["incident_report_number"] = incident
     if task_type == "COLLECT_INCIDENT_NUMBER":
-        out["sms_table"] = "claim_outbound_message"
-        out["sms_body"] = sms_body
-        out["to_phone"] = to_phone
         out["channel_code"] = "SMS"
         out["sms_written"] = sms_written
         out["sms_already_sent"] = sms_already_sent
+        out["message_id"] = message_id
+        out["recipient_sha256"] = recipient_sha256
+        out["document_id"] = document_id
+        out["content_uri"] = content_uri
+        out["object_version_id"] = object_version_id
+        out["sha256"] = sha256
     if task_type == "REQUEST_POLICE_REPORT":
         out["letter_written"] = letter_written
         if letter_subject:

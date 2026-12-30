@@ -137,7 +137,7 @@ WHERE claim_id = ${var:claim_id}
 
 ## get_claim_routing_signals
 
-Existence flags plus raw litigation/intake/SMS columns for playbook CEL. Before the SELECTs, the handler best-effort `REFRESH`es `loss_driver`, `claim`, `police_report`, `fault_determination`, `claim_police_intake`, and `claim_outbound_message` so Hue writes are visible on this Impala coordinator. Docket/discovery/operator/policy predicates live in the playbook, not in this SQL.
+Existence flags plus raw litigation/intake/SMS columns for playbook CEL. Before the SELECTs, the handler best-effort `REFRESH`es `loss_driver`, `claim`, `police_report`, and `fault_determination` so Hue writes are visible on this Impala coordinator. Intake and collect-SMS flags read `"iceberg-base"."agent_ops".entry_checkpoint_response` and `"iceberg-base"."agent_ops".outbound_message`. Docket/discovery/operator/policy predicates live in the playbook, not in this SQL.
 
 ### Signals (one row)
 
@@ -168,18 +168,27 @@ pr AS (
   SELECT COUNT(*) AS cnt, MIN(police_report_id) AS police_report_id
   FROM ${var:database}.police_report WHERE claim_id = ${var:claim_id}
 ),
+intake_latest AS (
+  SELECT TRIM(response_value) AS incident_report_number,
+         ROW_NUMBER() OVER (ORDER BY created_at DESC) AS rn
+  FROM "iceberg-base"."agent_ops".entry_checkpoint_response
+  WHERE pack_id = 'claims'
+    AND entry_id = '${var:claim_id}'
+    AND checkpoint_key = 'incident_report_number'
+    AND response_value IS NOT NULL
+    AND TRIM(response_value) <> ''
+),
 intake AS (
   SELECT COUNT(*) AS cnt,
-         MIN(incident_report_number) AS incident_report_number
-  FROM ${var:database}.claim_police_intake
-  WHERE claim_id = ${var:claim_id}
-    AND incident_report_number IS NOT NULL
-    AND TRIM(incident_report_number) <> ''
+         MAX(incident_report_number) AS incident_report_number
+  FROM intake_latest
+  WHERE rn = 1
 ),
 sms AS (
   SELECT COUNT(*) AS cnt
-  FROM ${var:database}.claim_outbound_message
-  WHERE claim_id = ${var:claim_id}
+  FROM "iceberg-base"."agent_ops".outbound_message
+  WHERE pack_id = 'claims'
+    AND entry_id = '${var:claim_id}'
     AND purpose_code = 'COLLECT_INCIDENT_REPORT_NUMBER'
 ),
 fd AS (
@@ -367,22 +376,24 @@ WHERE claim_id = ${var:claim_id}
 ### Incident number (policyholder intake)
 
 ```sql
-SELECT incident_report_number
-FROM ${var:database}.claim_police_intake
-WHERE claim_id = ${var:claim_id}
-  AND incident_report_number IS NOT NULL
-  AND TRIM(incident_report_number) <> ''
-ORDER BY collected_at DESC
+SELECT TRIM(response_value) AS incident_report_number, created_at
+FROM "iceberg-base"."agent_ops".entry_checkpoint_response
+WHERE pack_id = 'claims'
+  AND entry_id = '${var:claim_id}'
+  AND checkpoint_key = 'incident_report_number'
+  AND response_value IS NOT NULL
+  AND TRIM(response_value) <> ''
+ORDER BY created_at DESC
 LIMIT 1
 ```
 
 ### Last SMS
 
 ```sql
-SELECT to_phone, body_text, created_at
-FROM ${var:database}.claim_outbound_message
-WHERE claim_id = ${var:claim_id}
-  AND purpose_code = 'COLLECT_INCIDENT_REPORT_NUMBER'
+SELECT message_id, channel_code, purpose_code, recipient_sha256, document_id, run_id, created_at
+FROM "iceberg-base"."agent_ops".outbound_message
+WHERE pack_id = 'claims'
+  AND entry_id = '${var:claim_id}'
 ORDER BY created_at DESC
 LIMIT 1
 ```
@@ -549,34 +560,50 @@ INSERT INTO "iceberg-base"."agent_ops".agent_run_audit (
 
 ## create_pd_task
 
-`event_json.task_type_code` must be `COLLECT_INCIDENT_NUMBER`, `REQUEST_POLICE_REPORT`, `DETERMINE_FAULT`, or `PD_REVIEW`. The write inserts one `agent_run_audit` row. `payload_json` carries `work_item_kind` `pd_task` plus the former work-item fields, including `incident_report_number` from `claim_police_intake` on `REQUEST_POLICE_REPORT` (playbook owns whether that write is assigned). `COLLECT_INCIDENT_NUMBER` inserts `claim_outbound_message` unless a `COLLECT_INCIDENT_REPORT_NUMBER` row already exists for that `claim_id` (idempotent by claim + purpose, not `run_id`). On skip, the write returns `sms_written=false` and `sms_already_sent=true`.
+`event_json.task_type_code` must be `COLLECT_INCIDENT_NUMBER`, `REQUEST_POLICE_REPORT`, `DETERMINE_FAULT`, or `PD_REVIEW`. The write inserts one `agent_run_audit` row. `payload_json` carries `work_item_kind` `pd_task` plus the former work-item fields, including `incident_report_number` from `"iceberg-base"."agent_ops".entry_checkpoint_response` on `REQUEST_POLICE_REPORT` (playbook owns whether that write is assigned). `COLLECT_INCIDENT_NUMBER` saves the SMS document first, then inserts `"iceberg-base"."agent_ops".outbound_message` unless a `COLLECT_INCIDENT_REPORT_NUMBER` row already exists for that `entry_id` (idempotent by pack + entry + purpose, not `run_id`). On skip, the write returns `sms_written=false` and `sms_already_sent=true` and still writes the audit row.
+
+`REQUEST_POLICE_REPORT` reads the latest incident number:
+
+```sql
+SELECT TRIM(response_value) AS incident_report_number
+FROM "iceberg-base"."agent_ops".entry_checkpoint_response
+WHERE pack_id = 'claims'
+  AND entry_id = '${var:claim_id}'
+  AND checkpoint_key = 'incident_report_number'
+  AND response_value IS NOT NULL
+  AND TRIM(response_value) <> ''
+ORDER BY created_at DESC
+LIMIT 1
+```
 
 `COLLECT_INCIDENT_NUMBER` also (skip this INSERT when the purpose row already exists):
 
 ```sql
-SELECT message_id, to_phone, body_text, run_id
-FROM ${var:database}.claim_outbound_message
-WHERE claim_id = ${var:claim_id}
+SELECT message_id, recipient_sha256, document_id, run_id
+FROM "iceberg-base"."agent_ops".outbound_message
+WHERE pack_id = 'claims'
+  AND entry_id = '${var:claim_id}'
   AND purpose_code = 'COLLECT_INCIDENT_REPORT_NUMBER'
 ORDER BY created_at DESC
 LIMIT 1
 ```
 
-If that SELECT returns a row, do not INSERT. Otherwise:
+If that SELECT returns a row, do not INSERT. Otherwise save the SMS through the document store, then:
 
 ```sql
-INSERT INTO ${var:database}.claim_outbound_message (
-  message_id, claim_id, channel_code, to_phone, body_text,
-  purpose_code, run_id, created_at
+INSERT INTO "iceberg-base"."agent_ops".outbound_message (
+  message_id, pack_id, entry_id, purpose_code, channel_code,
+  recipient_sha256, document_id, run_id, created_at
 ) VALUES (
-  {message_id},
-  ${var:claim_id},
-  'SMS',
-  '{to_phone}',
-  '{body_text}',
+  '{message_id}',
+  'claims',
+  '${var:claim_id}',
   'COLLECT_INCIDENT_REPORT_NUMBER',
+  'SMS',
+  '{recipient_sha256}',
+  '{document_id}',
   '{run_id}',
-  CURRENT_TIMESTAMP()
+  CURRENT_TIMESTAMP
 )
 ```
 

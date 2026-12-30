@@ -182,3 +182,61 @@ def test_enrichment_rejects_other_provider():
     )
     payload = json.loads(raw)
     assert payload["error"] == "provider_type must be INSPECTION"
+
+
+def test_enrichment_writes_audit_only():
+    calls: list[str] = []
+    raw = uw_writes.write_data_enrichment_request(
+        "demo-SUB-9101-e2e",
+        json.dumps(
+            {
+                "claim_id": "9101",
+                "provider_type": "INSPECTION",
+                "playbook_version": "2.10.0",
+                "probe_id": "P20_HIGH_TIV_REQUIRES_RISK_ENGINEERING",
+                "cel": PROBE_CEL["P20_HIGH_TIV_REQUIRES_RISK_ENGINEERING"],
+            }
+        ),
+        execute_dml=lambda sql: calls.append(sql) or "Query executed successfully.",
+        query_rows=lambda sql: [_snapshot_row()],
+    )
+    payload = json.loads(raw)
+    assert payload["ok"] is True
+    assert payload["table"] == "agent_run_audit"
+    assert payload["audit_table"] == "agent_run_audit"
+    assert payload["database"] == "agent_ops"
+    assert payload["work_item_kind"] == "data_enrichment_request"
+    assert payload["provider_type"] == "INSPECTION"
+    assert len(calls) == 1
+    assert "agent_run_audit" in calls[0]
+    assert "data_enrichment_request" in calls[0]
+    assert "INSERT INTO" in calls[0]
+    assert ".data_enrichment_request" not in calls[0]
+
+
+def test_referral_writes_audit_only():
+    calls: list[str] = []
+    raw = uw_writes.write_referral_queue(
+        "demo-SUB-9104-e2e",
+        json.dumps(
+            {
+                "claim_id": "9104",
+                "playbook_version": "2.10.0",
+                "probe_id": "P30_HIGH_VALUE_OR_NON_STANDARD_CONSTRUCTION",
+                "cel": PROBE_CEL["P30_HIGH_VALUE_OR_NON_STANDARD_CONSTRUCTION"],
+            }
+        ),
+        execute_dml=lambda sql: calls.append(sql) or "Query executed successfully.",
+        query_rows=lambda sql: [_snapshot_row()],
+    )
+    payload = json.loads(raw)
+    assert payload["ok"] is True
+    assert payload["table"] == "agent_run_audit"
+    assert payload["audit_table"] == "agent_run_audit"
+    assert payload["database"] == "agent_ops"
+    assert payload["work_item_kind"] == "referral_queue"
+    assert payload["queue_code"] == "SENIOR_UW"
+    assert len(calls) == 1
+    assert "agent_run_audit" in calls[0]
+    assert "referral_queue" in calls[0]
+    assert ".referral_queue" not in calls[0]

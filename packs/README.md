@@ -29,7 +29,7 @@ Audit rows go through `record_audit_event` (`allow`). `run_named_write` rejects 
 
 When `subrogation_indicator` is true and no subrogation case exists, the waiver gates run before `R4.1`. Net under $1,000 with no answer stops at `R4.1a` `RequestSubroDecision`. A `WAIVE` under $1,000 goes to `R4.1b` `WaiveSubrogation`. A `PURSUE` under $1,000 without notes stops at `R4.1a_pursue_reason`. Net of $1,000 or more with no answer, any `PURSUE` at or above $1,000, or a `PURSUE` that already has notes, opens the case (`R4.1`). A `WAIVE` at or above $1,000 without a reason stops at `R4.1a_waive_reason`. The offline stub for claim **401** is that under-$1,000 gate. The live seed already has case **8801** and recovery **8901**, so a full seed still reaches PD review. `get_checkpoint_precedent` reads `packs/claims/precedents/` and is advisory. It does not change CEL. `scripts/compile_precedents.py` rebuilds those files from scrubbed JSONL.
 
-Claims and FNOL use Trino schema `car_insurance_claims`. Distributions and underwriting use `retirement_distributions` and `underwriting`. Rollovers read `fixtures/` and do not open Trino. Catalog params still bind the case id as `claim_id`.
+Claims and FNOL use Trino schema `car_insurance_claims` for application tables. Distributions and underwriting use `retirement_distributions` and `underwriting`. Audit, evidence, checkpoints, precedents, and documents live in shared `"iceberg-base"."agent_ops"` and filter `pack_id` plus `entry_id`. Rollovers read `fixtures/` and do not open Trino. Catalog params still bind the case id as `claim_id`.
 
 Primary customer prompt: intake **7002**. Probe/action chat prompts: [`docs/probe-action-tests.md`](../docs/probe-action-tests.md).
 

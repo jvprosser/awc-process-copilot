@@ -10,7 +10,8 @@ import json
 import os
 from typing import Any, Callable
 
-from claim_sql import qualify, validate_ident
+from claim_sql import qualify, sql_quote, validate_ident
+from entry_ops_mcp.sql_utils import get_agent_ops_schema
 
 QueryFn = Callable[[str], list[dict[str, Any]]]
 
@@ -115,6 +116,8 @@ def get_pd_view(
     qr = query_rows or _qr()
     db = validate_ident(_default_database(database), "database")
     cid = str(int(claim_id))
+    ops = qualify(get_agent_ops_schema())
+    entry = sql_quote(cid)
     police_sql = f"""
 SELECT report_number, agency_name, report_datetime, report_date,
        citation_issued_indicator, narrative_summary, created_at
@@ -128,19 +131,21 @@ FROM {qualify(db)}.fault_determination
 WHERE claim_id = {cid}
 """.strip()
     intake_sql = f"""
-SELECT incident_report_number
-FROM {qualify(db)}.claim_police_intake
-WHERE claim_id = {cid}
-  AND incident_report_number IS NOT NULL
-  AND TRIM(incident_report_number) <> ''
-ORDER BY collected_at DESC
+SELECT TRIM(response_value) AS incident_report_number, created_at
+FROM {ops}.entry_checkpoint_response
+WHERE pack_id = 'claims'
+  AND entry_id = {entry}
+  AND checkpoint_key = 'incident_report_number'
+  AND response_value IS NOT NULL
+  AND TRIM(response_value) <> ''
+ORDER BY created_at DESC
 LIMIT 1
 """.strip()
     sms_sql = f"""
-SELECT to_phone, body_text, created_at
-FROM {qualify(db)}.claim_outbound_message
-WHERE claim_id = {cid}
-  AND purpose_code = 'COLLECT_INCIDENT_REPORT_NUMBER'
+SELECT message_id, channel_code, purpose_code, recipient_sha256, document_id, run_id, created_at
+FROM {ops}.outbound_message
+WHERE pack_id = 'claims'
+  AND entry_id = {entry}
 ORDER BY created_at DESC
 LIMIT 1
 """.strip()

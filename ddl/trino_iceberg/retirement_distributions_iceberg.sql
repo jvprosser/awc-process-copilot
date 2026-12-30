@@ -183,19 +183,3 @@ WITH (
 );
 
 
-CREATE TABLE IF NOT EXISTS "iceberg-base"."retirement_distributions".distribution_outbound_notice (
-  notice_id                   BIGINT    COMMENT 'PK. Deterministic id from run_id + claim_id.',
-  distribution_request_id     BIGINT    COMMENT 'FK -> distribution_request.distribution_request_id.',
-  purpose_code                VARCHAR    COMMENT 'REQUEST_SELF_CERTIFICATION | other.',
-  channel_code                VARCHAR    COMMENT 'LETTER | EMAIL | SMS.',
-  body_text                   VARCHAR    COMMENT 'Notice body (no SSN).',
-  run_id                      VARCHAR    COMMENT 'Agent Studio / workflow run id.',
-  created_at                  TIMESTAMP(6) COMMENT 'Row creation timestamp.'
-
-)
-COMMENT 'Outbound client notice written by send_client_notice (no carrier send).'
-WITH (
-  format = 'PARQUET',
-  format_version = 2,
-  partitioning = ARRAY['purpose_code']
-);

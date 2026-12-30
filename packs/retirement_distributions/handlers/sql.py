@@ -189,17 +189,20 @@ WHERE distribution_request_id = {cid}
 """.strip()
 
 
-def insert_outbound_notice_sql(database: str, row: dict[str, Any]) -> str:
-    db = validate_ident(database, "database")
+def insert_outbound_message_sql(row: dict[str, Any]) -> str:
+    from entry_ops_mcp.sql_utils import get_agent_ops_schema
+
+    ops = qualify(get_agent_ops_schema())
     return (
-        f"INSERT INTO {qualify(db)}.distribution_outbound_notice ("
-        "notice_id, distribution_request_id, purpose_code, channel_code, "
-        "body_text, run_id, created_at"
+        f"INSERT INTO {ops}.outbound_message ("
+        "message_id, pack_id, entry_id, purpose_code, channel_code, "
+        "recipient_sha256, document_id, run_id, created_at"
         ") VALUES ("
-        f"{int(row['notice_id'])}, {int(row['distribution_request_id'])}, "
+        f"{sql_quote(str(row['message_id']))}, {sql_quote(row['pack_id'])}, "
+        f"{sql_quote(str(row['entry_id']))}, "
         f"{sql_quote(row.get('purpose_code') or 'REQUEST_SELF_CERTIFICATION')}, "
         f"{sql_quote(row.get('channel_code') or 'LETTER')}, "
-        f"{sql_quote(row['body_text'])}, {sql_quote(row['run_id'])}, "
-        "CURRENT_TIMESTAMP"
+        f"{sql_quote(row.get('recipient_sha256'))}, {sql_quote(row.get('document_id'))}, "
+        f"{sql_quote(row['run_id'])}, CURRENT_TIMESTAMP"
         ")"
     )

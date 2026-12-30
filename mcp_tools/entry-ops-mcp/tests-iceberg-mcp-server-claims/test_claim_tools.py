@@ -35,8 +35,13 @@ def test_claim_routing_signals_sql_uses_cte_not_scalar_count_gt():
     assert "policy_not_in_force_on_loss" not in sql
     assert "has_incident_report_number" in sql
     assert "has_collect_incident_sms" in sql
-    assert "claim_police_intake" in sql
-    assert "claim_outbound_message" in sql
+    assert "intake_latest" in sql
+    assert '"iceberg-base"."agent_ops".entry_checkpoint_response' in sql
+    assert '"iceberg-base"."agent_ops".outbound_message' in sql
+    assert "pack_id = 'claims'" in sql
+    assert "entry_id = '402'" in sql
+    assert "to_phone" not in sql
+    assert "body_text" not in sql
     ops = claim_sql.claim_insured_operators_sql(402, "car_insurance_claims")
     assert "INSURED_OPERATOR" in ops
     assert "was_cited_indicator" in ops
@@ -104,7 +109,7 @@ def test_get_claim_routing_signals_shapes_payload():
             return [{"claim_payment_id": 31}]
         if sql.strip().startswith("SELECT claim_recovery_id"):
             return []
-        if "entry_checkpoint_response" in sql:
+        if "entry_checkpoint_response" in sql and "has_subrogation_case" not in sql:
             return []
         if "payment_category_code = 'LOSS'" in sql and "SUM" in sql:
             return [{"paid_loss_amount": 400}]
@@ -165,6 +170,63 @@ def test_get_claim_routing_signals_shapes_payload():
     assert payload["signals"]["adverse_fault_percent"] == 80
     assert payload["signals"]["fault_basis_code"] == "POLICE"
     assert payload["signals"]["net_recoverable_amount"] == 720
+
+
+def test_incident_report_checkpoint_does_not_break_routing():
+    def fake_query(sql: str):
+        if sql.strip().startswith("SELECT claim_injury_id"):
+            return []
+        if "SELECT claim_offer_id, offer_status_code" in sql:
+            return []
+        if sql.strip().startswith("SELECT claim_payment_id"):
+            return []
+        if sql.strip().startswith("SELECT claim_recovery_id"):
+            return []
+        if "entry_checkpoint_response" in sql and "has_subrogation_case" not in sql:
+            return [
+                {
+                    "checkpoint_key": "incident_report_number",
+                    "response_value": "SPD-25-11887",
+                    "response_notes": None,
+                }
+            ]
+        if "payment_category_code = 'LOSS'" in sql and "SUM" in sql:
+            return [{"paid_loss_amount": 0}]
+        if "policy_coverage pc" in sql:
+            return [{"deductible_amount": 0}]
+        if "determination_status_code = 'FINAL'" in sql:
+            return []
+        if "was_cited_indicator" in sql:
+            return []
+        assert "has_subrogation_case" in sql
+        return [
+            {
+                "has_subrogation_case": 0,
+                "has_litigation_case": 0,
+                "has_injury": 0,
+                "has_police_report": 0,
+                "has_fault_determination": 0,
+                "has_incident_report_number": 1,
+                "incident_report_number": "SPD-25-11887",
+                "has_collect_incident_sms": 1,
+                "has_offer": 0,
+                "has_unresolved_offer": 0,
+                "has_accepted_offer": 0,
+                "has_loss_payment": 0,
+                "has_recovery": 0,
+                "has_current_reserve": 0,
+                "has_siu_suspected": 0,
+                "has_document": 0,
+            }
+        ]
+
+    raw = claim_tools.get_claim_routing_signals(
+        "401", "car_insurance_claims", query_rows=fake_query
+    )
+    payload = json.loads(raw)
+    assert payload["signals"]["has_incident_report_number"] is True
+    assert payload["signals"]["incident_report_number"] == "SPD-25-11887"
+    assert payload["signals"]["checkpoints"]["incident_report_number"] == "SPD-25-11887"
 
 
 def test_invalid_database_rejected():

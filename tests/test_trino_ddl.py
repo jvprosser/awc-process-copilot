@@ -74,6 +74,7 @@ def test_trino_ddl_parses_and_drops_hive_dialect():
         "entry_checkpoint_response",
         "checkpoint_precedent",
         "entry_document",
+        "outbound_message",
     ):
         assert f'"iceberg-base"."agent_ops".{table}' in agent_ops
         assert f'"iceberg-base"."agent_ops".{table}' in blob
@@ -100,6 +101,7 @@ def test_trino_ddl_parses_and_drops_hive_dialect():
             "entry_checkpoint_response",
             "checkpoint_precedent",
             "entry_document",
+            "outbound_message",
         ):
             assert f'"iceberg-base"."{schema}".{table}' not in blob
     assert "bucket(current_adjuster_party_id, 16)" in blob
@@ -112,11 +114,39 @@ def test_trino_ddl_parses_and_drops_hive_dialect():
     for submission_id in range(9100, 9108):
         assert re.search(rf"\b{submission_id}\b", blob)
     claims_ddl = (DDL / "car_insurance_claims_iceberg.sql").read_text(encoding="utf-8")
-    claims_intake = (DDL / "car_insurance_claims_pd_intake.sql").read_text(encoding="utf-8")
     claims_seed = (DDL / "car_insurance_claims_seed_data.sql").read_text(encoding="utf-8")
-    for text in (claims_ddl, claims_intake, claims_seed):
+    for text in (claims_ddl, claims_seed):
         assert "pd_task" not in text
         assert "litigation_task" not in text
+    assert not (DDL / "car_insurance_claims_pd_intake.sql").exists()
+    outbound = agent_ops.split('"iceberg-base"."agent_ops".outbound_message', 1)[1]
+    for column in (
+        "message_id",
+        "pack_id",
+        "entry_id",
+        "purpose_code",
+        "channel_code",
+        "recipient_sha256",
+        "document_id",
+        "run_id",
+        "created_at",
+    ):
+        assert column in outbound
+    assert "to_phone" not in outbound
+    assert "body_text" not in outbound
+    assert "status" not in outbound
+    for table in (
+        "claim_outbound_message",
+        "claim_police_intake",
+        "distribution_outbound_notice",
+        "referral_queue",
+        "data_enrichment_request",
+    ):
+        assert not re.search(
+            rf'CREATE TABLE(?: IF NOT EXISTS)?\s+"[^"]+"\."[^"]+"\.{table}\b',
+            blob,
+            re.IGNORECASE,
+        )
     hive = ROOT / "ddl" / "hive_iceberg"
     for path in sorted(hive.glob("*.sql")):
         hive_text = path.read_text(encoding="utf-8")

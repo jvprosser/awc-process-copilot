@@ -2,7 +2,7 @@
 
 Classification and exception handling for plan distributions. Deterministic probes — not an LLM policy engine.
 
-Live lake: `ddl/trino_iceberg/retirement_distributions_*.sql`. The bundle is `agent_bundles/finserv-copilot`. Its MCP server is `entry-ops-mcp`. Fixture JSON stays golden for `packages/entry-ops-core/tests/test_packs.py`.
+Live lake: `ddl/trino_iceberg/retirement_distributions_*.sql` for application tables. Shared operational tables: `ddl/trino_iceberg/01_agent_ops.sql`. Audit and evidence rows use `pack_id` `retirement_distributions` and `entry_id` equal to the distribution request id. The bundle is `agent_bundles/finserv-copilot`. Its MCP server is `entry-ops-mcp`. Fixture JSON stays golden for `packages/entry-ops-core/tests/test_packs.py`.
 
 | Case | Story | Route |
 |---|---|---|

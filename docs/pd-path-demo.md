@@ -1,6 +1,6 @@
 # PD path demo (claim 401)
 
-Lake resets below are Trino ANSI SQL against `"iceberg-base"."car_insurance_claims"`. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
+Application-table SQL below is Trino ANSI against `"iceberg-base"."car_insurance_claims"`. Audit, evidence, checkpoint, precedent, document, and outbound-message rows live in `"iceberg-base"."agent_ops"` and filter `pack_id` plus `entry_id`. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
 
 
 Repeatable demo of the property-damage probes on seed **401** with the `claims-copilot` bundle. Orchestrator chats, with Trino between them. The run does **not** walk FNOL → payout in one turn. Each **user message** classifies the current lake snapshot (`intake_and_route` re-reads routing signals). A new message in the same chat is enough; a new chat also works.
@@ -31,8 +31,8 @@ Skip if already done this session. These checks are for the operator, not the ha
 2. The orchestrator calls `intake_and_route` (`pack_id` `claims`, `entry_type` `claim`). It does not call `run_named_query`.
 3. Operator check, from a specialist that has `run_named_query`: `op` `list`, `pack_id` `claims`. The list must include `get_pd_view` and `create_pd_task`.
 4. `packs/claims/playbook/playbook.yaml` has **R2.0** `CollectIncidentReportNumber` then **R2.0b** `WaitForIncidentNumber` before R2.1.
-5. The PD sub-agent is `agent_bundles/claims-copilot/agents/pd-claims-agent.md`. It may call `run_named_query`, `run_named_write`, and `save_entry_artifact`. The collect SMS is saved when `sms_written` is true. The police-report letter is written on `RequestPoliceReport` from the incident number.
-6. In Trino, create intake / SMS tables if they do not exist. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_iceberg.sql`](../ddl/trino_iceberg/car_insurance_claims_iceberg.sql). Already-loaded lake: run [`ddl/trino_iceberg/car_insurance_claims_pd_intake.sql`](../ddl/trino_iceberg/car_insurance_claims_pd_intake.sql). PD work items land on `agent_run_audit`.
+5. The PD sub-agent is `agent_bundles/claims-copilot/agents/pd-claims-agent.md`. It may call `run_named_query`, `run_named_write`, and `save_entry_artifact`. `create_pd_task` saves the collect SMS when `sms_written` is true. The police-report letter is written on `RequestPoliceReport` from the incident number.
+6. In Trino, apply the shared operational tables once from [`ddl/trino_iceberg/01_agent_ops.sql`](../ddl/trino_iceberg/01_agent_ops.sql). Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_iceberg.sql`](../ddl/trino_iceberg/car_insurance_claims_iceberg.sql). PD work items land on `"iceberg-base"."agent_ops".agent_run_audit` with `pack_id = 'claims'` and `entry_id = '401'`. Saved SMS and letters land on `"iceberg-base"."agent_ops".entry_document`. Collect SMS rows land on `"iceberg-base"."agent_ops".outbound_message`. Incident numbers land on `"iceberg-base"."agent_ops".entry_checkpoint_response`.
 
 ---
 
@@ -45,11 +45,12 @@ DELETE FROM "iceberg-base"."agent_ops".agent_run_audit
 WHERE pack_id = 'claims' AND entry_id = '401'
   AND json_extract_scalar(json_parse(payload_json), '$.work_item_kind') = 'pd_task';
 
-DELETE FROM "iceberg-base"."car_insurance_claims".claim_outbound_message
-WHERE claim_id = 401;
+DELETE FROM "iceberg-base"."agent_ops".entry_document
+WHERE pack_id = 'claims' AND entry_id = '401';
 
-DELETE FROM "iceberg-base"."car_insurance_claims".claim_police_intake
-WHERE claim_id = 401;
+DELETE FROM "iceberg-base"."agent_ops".outbound_message WHERE pack_id = 'claims' AND entry_id = '401';
+
+DELETE FROM "iceberg-base"."agent_ops".entry_checkpoint_response WHERE pack_id = 'claims' AND entry_id = '401' AND checkpoint_key = 'incident_report_number';
 
 DELETE FROM "iceberg-base"."car_insurance_claims".police_report
 WHERE claim_id = 401;
@@ -57,14 +58,18 @@ WHERE claim_id = 401;
 DELETE FROM "iceberg-base"."car_insurance_claims".fault_determination
 WHERE claim_id = 401;
 
--- expect 0, 0, 0, 0, 0
+-- expect 0, 0, 0, 0, 0, 0
 SELECT COUNT(*) FROM "iceberg-base"."car_insurance_claims".police_report WHERE claim_id = 401;
-SELECT COUNT(*) FROM "iceberg-base"."car_insurance_claims".claim_police_intake WHERE claim_id = 401;
-SELECT COUNT(*) FROM "iceberg-base"."car_insurance_claims".claim_outbound_message WHERE claim_id = 401;
+SELECT COUNT(*) FROM "iceberg-base"."agent_ops".entry_checkpoint_response
+WHERE pack_id = 'claims' AND entry_id = '401' AND checkpoint_key = 'incident_report_number';
+SELECT COUNT(*) FROM "iceberg-base"."agent_ops".outbound_message
+WHERE pack_id = 'claims' AND entry_id = '401';
 SELECT COUNT(*) FROM "iceberg-base"."car_insurance_claims".fault_determination WHERE claim_id = 401;
 SELECT COUNT(*) FROM "iceberg-base"."agent_ops".agent_run_audit
 WHERE pack_id = 'claims' AND entry_id = '401'
   AND json_extract_scalar(json_parse(payload_json), '$.work_item_kind') = 'pd_task';
+SELECT COUNT(*) FROM "iceberg-base"."agent_ops".entry_document
+WHERE pack_id = 'claims' AND entry_id = '401';
 ```
 
 If `DELETE` is rejected, do **not** truncate `police_report` / `fault_determination` (that also wipes 403 / 402).
@@ -79,15 +84,21 @@ New user message (same Orchestrator chat is fine):
 Please process claim 401.
 ```
 
-**Pass:** `next_step=CollectIncidentReportNumber`, `agent_role=PdClaimsAgent`, probe **R2.0**, `create_pd_task` `COLLECT_INCIDENT_NUMBER`. Trino shows an SMS row to **`+1-555-0101`**. A session copy is written to `claim_401_sms.txt` when `sms_written` is true. Orchestrator Goal supplies `run_id` (`demo-401-e2e`).
+**Pass:** `next_step=CollectIncidentReportNumber`, `agent_role=PdClaimsAgent`, probe **R2.0**, `create_pd_task` `COLLECT_INCIDENT_NUMBER`. Trino shows an `outbound_message` row with `purpose_code = COLLECT_INCIDENT_REPORT_NUMBER`, `recipient_sha256`, and `document_id`. Live mode persists the SMS bytes via CDF on `"iceberg-base"."agent_ops".entry_document`. Orchestrator Goal supplies `run_id` (`demo-401-e2e`).
 
 ```sql
-SELECT to_phone, purpose_code, body_text, run_id
-FROM "iceberg-base"."car_insurance_claims".claim_outbound_message
-WHERE claim_id = 401
+SELECT message_id, purpose_code, channel_code, recipient_sha256, document_id, run_id
+FROM "iceberg-base"."agent_ops".outbound_message
+WHERE pack_id = 'claims' AND entry_id = '401'
 ORDER BY created_at DESC
 LIMIT 1;
--- expect +1-555-0101, COLLECT_INCIDENT_REPORT_NUMBER
+-- expect COLLECT_INCIDENT_REPORT_NUMBER, recipient_sha256, document_id
+
+SELECT document_id, doc_type, content_uri, sha256
+FROM "iceberg-base"."agent_ops".entry_document
+WHERE pack_id = 'claims' AND entry_id = '401' AND doc_type = 'sms'
+ORDER BY created_at DESC
+LIMIT 1;
 
 SELECT
   run_id,
@@ -102,13 +113,13 @@ WHERE pack_id = 'claims' AND entry_id = '401'
   AND json_extract_scalar(json_parse(payload_json), '$.task_type_code') = 'COLLECT_INCIDENT_NUMBER';
 ```
 
-The agent does **not** insert `claim_police_intake`. The policyholder (you, in Trino) does that next.
+The agent does **not** insert the incident-number checkpoint. The policyholder (you, in Trino) does that next.
 
 ---
 
 ## 2b. Snapshot A0b — `WaitForIncidentNumber`
 
-Leave the SMS row in place. Do **not** insert `claim_police_intake` yet. New user message:
+Leave the SMS row in place. Do **not** insert the incident-number checkpoint yet. New user message:
 
 ```text
 Please process claim 401.
@@ -118,8 +129,9 @@ Please process claim 401.
 
 ```sql
 SELECT COUNT(*) AS sms_rows
-FROM "iceberg-base"."car_insurance_claims".claim_outbound_message
-WHERE claim_id = 401 AND purpose_code = 'COLLECT_INCIDENT_REPORT_NUMBER';
+FROM "iceberg-base"."agent_ops".outbound_message
+WHERE pack_id = 'claims' AND entry_id = '401'
+  AND purpose_code = 'COLLECT_INCIDENT_REPORT_NUMBER';
 -- expect 1
 ```
 
@@ -130,17 +142,20 @@ WHERE claim_id = 401 AND purpose_code = 'COLLECT_INCIDENT_REPORT_NUMBER';
 This is the app update. Do **not** `UPDATE` if the table is empty — `INSERT` the intake row.
 
 ```sql
-INSERT INTO "iceberg-base"."car_insurance_claims".claim_police_intake
-SELECT CAST(401 AS BIGINT) AS claim_id,
-       'SPD-25-11887' AS incident_report_number,
-       'POLICYHOLDER_APP' AS source_code,
-       TIMESTAMP '2025-06-16 09:00:00.000000' AS collected_at,
-       NULL AS run_id;
+INSERT INTO "iceberg-base"."agent_ops".entry_checkpoint_response (
+  checkpoint_id, pack_id, entry_id, checkpoint_key, response_value,
+  response_notes, reason_code, responded_by, run_id, created_at
+) VALUES (
+  'chk-claims-401-incident', 'claims', '401', 'incident_report_number',
+  'SPD-25-11887', NULL, NULL, 'portal:claimant', 'demo-401-intake', CURRENT_TIMESTAMP
+);
 
-
-SELECT incident_report_number, source_code
-FROM "iceberg-base"."car_insurance_claims".claim_police_intake
-WHERE claim_id = 401;
+SELECT response_value AS incident_report_number, responded_by, run_id
+FROM "iceberg-base"."agent_ops".entry_checkpoint_response
+WHERE pack_id = 'claims' AND entry_id = '401'
+  AND checkpoint_key = 'incident_report_number'
+ORDER BY created_at DESC
+LIMIT 1;
 -- expect SPD-25-11887
 ```
 
@@ -270,7 +285,7 @@ Expect OPEN work items: `COLLECT_INCIDENT_NUMBER`, `REQUEST_POLICE_REPORT` (inci
 
 ## 10. Repeat from a clean slate
 
-Run **step 1**, then 2 → 8 again. `agent_run_audit` is append-only, so a rerun with the same `run_id` writes another receipt with the same hashed `pd_task_id` in `payload_json`. Use a fresh `run_id`, or delete that `run_id` from `agent_run_audit`. `abandon_agent_audit_run` deletes audit rows for a `run_id` and therefore also deletes the PD work-item record for that `run_id`.
+Run **step 1**, then 2 → 8 again. `"iceberg-base"."agent_ops".agent_run_audit` is append-only, so a rerun with the same `run_id` writes another receipt with the same hashed `pd_task_id` in `payload_json`. Use a fresh `run_id`, or delete that `run_id` from `agent_ops.agent_run_audit` with `pack_id = 'claims'`. `abandon_agent_audit_run` deletes audit rows for a `pack_id` and `run_id` and therefore also deletes the PD work-item record for that `run_id`.
 
 To put 401 back to the original seed (police 5301 + fault 5401) without re-seeding the whole database, run steps **5** and **7** if those counts are 0.
 

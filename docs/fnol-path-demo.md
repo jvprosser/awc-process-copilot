@@ -1,6 +1,6 @@
 # FNOL path demo (notice 88)
 
-Lake resets below are Trino ANSI SQL against `"iceberg-base"."car_insurance_claims"`. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
+Application-table SQL below is Trino ANSI against `"iceberg-base"."car_insurance_claims"`. FNOL and claims share that application schema. Operational rows live in `"iceberg-base"."agent_ops"` and stay isolated by `pack_id`: notice writes use `fnol`, and PD on converted claim **80088** uses `claims`. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
 
 
 Repeatable demo of first-notice triage with the `claims-copilot` bundle. A notice is **not** a claim. Seed **88** is Marcus Vance / `PA-9018442-01` / RAV4 garage scrape: active policy, listed vehicle, collision covered, no injury or third party, estimated 450 vs 1000 deductible, `RECORD_ONLY_NOTIFICATION`. First match is **F6** `ConvertFnolToIncidentOnly`.
@@ -29,7 +29,7 @@ Coworker Roles must be exactly `FNOL Agent`, `Deny Agent`, or `Human Review Agen
 2. Operator check, from a specialist that has `run_named_query`: `op` `list`, `pack_id` `fnol`. The list must include `get_fnol_spine`, `get_fnol_routing_signals`, `deny_fnol`, `close_fnol_incident_only`, `convert_fnol_to_claim`, and `review_fnol`.
 3. `packs/fnol/playbook/playbook.yaml` has **F0–F7** before the claims probes.
 4. Sub-agents: `fnol-agent`, `deny-agent`, `human-review-agent`, and `pd-claims-agent` for convert-then-PD. Prompts are `agent_bundles/claims-copilot/agents/`.
-5. In Trino, create FNOL tables if they do not exist, then seed 88. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_iceberg.sql`](../ddl/trino_iceberg/car_insurance_claims_iceberg.sql) then [`car_insurance_claims_seed_data.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_data.sql). Already-loaded lake:
+5. In Trino, create FNOL tables if they do not exist, then seed 88. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_iceberg.sql`](../ddl/trino_iceberg/car_insurance_claims_iceberg.sql) then [`car_insurance_claims_seed_data.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_data.sql). Apply the shared operational tables once from [`ddl/trino_iceberg/01_agent_ops.sql`](../ddl/trino_iceberg/01_agent_ops.sql). Already-loaded lake:
 
 ```sql
 -- tables
@@ -74,6 +74,9 @@ Expect `INCIDENT_ONLY` and still no claim row.
 UPDATE "iceberg-base"."car_insurance_claims".fnol
 SET triage_status_code = 'OPEN', claim_id = NULL, run_id = NULL
 WHERE fnol_id = 88;
+
+DELETE FROM "iceberg-base"."agent_ops".agent_run_audit
+WHERE pack_id = 'fnol' AND entry_id = '88';
 ```
 
 If a convert created claim 80088, delete that claim (and its children) before a second convert, or leave it and expect F0 / idempotent convert. Restore `estimated_loss_amount = 450` for the STP snapshot.
@@ -90,9 +93,13 @@ Use F5 (estimated 1500 vs collision deductible **1000**), not F2 injury — a `c
 
 ```sql
 -- children of a prior 80088 convert
-DELETE FROM "iceberg-base"."agent_ops".agent_run_audit WHERE pack_id = 'fnol' AND entry_id = '80088';
-DELETE FROM "iceberg-base"."car_insurance_claims".claim_outbound_message WHERE claim_id = 80088;
-DELETE FROM "iceberg-base"."car_insurance_claims".claim_police_intake WHERE claim_id = 80088;
+DELETE FROM "iceberg-base"."agent_ops".agent_run_audit
+WHERE (pack_id = 'fnol' AND entry_id IN ('88', '80088'))
+   OR (pack_id = 'claims' AND entry_id = '80088');
+DELETE FROM "iceberg-base"."agent_ops".entry_document
+WHERE entry_id = '80088' AND pack_id IN ('fnol', 'claims');
+DELETE FROM "iceberg-base"."agent_ops".outbound_message WHERE pack_id = 'claims' AND entry_id = '80088';
+DELETE FROM "iceberg-base"."agent_ops".entry_checkpoint_response WHERE pack_id = 'claims' AND entry_id = '80088' AND checkpoint_key = 'incident_report_number';
 DELETE FROM "iceberg-base"."car_insurance_claims".police_report WHERE claim_id = 80088;
 DELETE FROM "iceberg-base"."car_insurance_claims".fault_determination WHERE claim_id = 80088;
 DELETE FROM "iceberg-base"."car_insurance_claims".claim_reserve WHERE claim_id = 80088;
@@ -128,6 +135,13 @@ SELECT party_id, role_type_code
 FROM "iceberg-base"."car_insurance_claims".claim_party_role
 WHERE claim_id = 80088 AND is_current_assignment = TRUE;
 -- 15 INSURED, 4 ADJUSTER
+
+SELECT pack_id, entry_id, next_step, event_type
+FROM "iceberg-base"."agent_ops".agent_run_audit
+WHERE pack_id = 'fnol' AND entry_id = '80088'
+ORDER BY event_ts DESC
+LIMIT 5;
+-- convert receipt stays on pack_id fnol with entry_id 80088
 ```
 
 ### 3c. PD on 80088 (same probes as 401)
@@ -143,12 +157,13 @@ Please process claim 80088.
 Intake (after A0b):
 
 ```sql
-INSERT INTO "iceberg-base"."car_insurance_claims".claim_police_intake
-SELECT CAST(80088 AS BIGINT) AS claim_id,
-       'SPD-26-88088' AS incident_report_number,
-       'POLICYHOLDER_APP' AS source_code,
-       TIMESTAMP '2026-10-21 09:00:00.000000' AS collected_at,
-       NULL AS run_id;
+INSERT INTO "iceberg-base"."agent_ops".entry_checkpoint_response (
+  checkpoint_id, pack_id, entry_id, checkpoint_key, response_value,
+  response_notes, reason_code, responded_by, run_id, created_at
+) VALUES (
+  'chk-claims-80088-incident', 'claims', '80088', 'incident_report_number',
+  'SPD-26-88088', NULL, NULL, 'portal:claimant', 'demo-80088-intake', CURRENT_TIMESTAMP
+);
 ```
 
 Police (after A1). `loss_event_id` **388**, location **588**:

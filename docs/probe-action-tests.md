@@ -48,7 +48,7 @@ Bundle: `agent_bundles/claims-copilot`. Playbook and schema: `packs/claims/` and
 | R6.3 | ASK_TRUE | `DenyLapsedPolicy` / `DenyAgent` / DENY | Policy LAPSED/CANCELLED/EXPIRED, loss outside term, or cancellation ≤ loss | pytest `test_route_lapsed_policy_deny`; live **404** / `PA-1003` flip only |
 | R1.2a | ASK_TRUE | `CompleteLitigationFile` / `LitigationAgent` / LITIGATION | Litigated claim missing docket or both counsel ids | pytest `test_route_litigation` |
 | R1.2b | ASK_TRUE | `EscalateDiscovery` / `LitigationAgent` / LITIGATION | IN_DISCOVERY, closed_date null, filed_date > 90 days | **402** |
-| R1.2 | ASK_TRUE | `LitigationSupport` / `LitigationAgent` / LITIGATION | Remaining litigation (file complete, not aging); `letter_on_request`; draft via `save_claim_letter` only when the user asks | pytest `test_route_litigation_support_letter`; email smoke **402** (skip intake, ask to write) |
+| R1.2 | ASK_TRUE | `LitigationSupport` / `LitigationAgent` / LITIGATION | Remaining litigation (file complete, not aging); `letter_on_request`; draft via `save_entry_artifact` only when the user asks | pytest `test_route_litigation_support_letter`; email smoke **402** (skip intake, ask to write) |
 | R5.1 | ASK_TRUE | `SiuInvestigation` / `SiuAgent` / SIU | SIU / fraud suspected | pytest `test_route_siu_suspected` |
 | R2.3 | ASK_TRUE | `AssignAdjuster` / `DataQualityAgent` / DATA_QUALITY | No ADJUSTER party role | none |
 | R2.0 | ASK_TRUE | `CollectIncidentReportNumber` / `PdClaimsAgent` / PD | No police, no incident number, no collect SMS | pytest `test_route_collect_incident_report_number`; live **401** A0 |
@@ -192,13 +192,13 @@ Offline: `pytest tests/test_route_claim.py::test_route_litigation_support_letter
 
 ### Generate litigation hold/status email (letter artifact)
 
-Use this when you want the `.txt` email, including on seed **402** (402 would otherwise route to R1.2b and would not recommend a letter). `save_claim_letter` writes the file; it does not send mail.
+Use this when you want the saved letter, including on seed **402** (402 would otherwise route to R1.2b and would not recommend a letter). `save_entry_artifact` writes `"iceberg-base"."agent_ops".entry_document` with `pack_id = 'claims'` and `entry_id = '402'`; it does not send mail.
 
 ```text
 Please write a litigation hold letter for claim 402.
 ```
 
-Pass = `save_claim_letter` returns `status=success` and `claim_402_letter.txt` is in the session folder. Offline file write (canned body, no LLM): `pytest tests/test_studio_io.py::test_save_claim_letter_writes_txt`.
+Pass = `save_entry_artifact` returns a `document_id` and a matching `entry_document` row exists for claim 402.
 
 ### R5.1 ASK_TRUE — SiuInvestigation
 
@@ -222,7 +222,7 @@ Expect `AssignAdjuster` / `DataQualityAgent` (R2.3). Needs OPEN, not litigation/
 Please process claim 401.
 ```
 
-Expect `CollectIncidentReportNumber` / `PdClaimsAgent` (R2.0). An SMS is written to `claim_outbound_message` (no carrier) and a session copy is saved to `claim_{id}_sms.txt` when `sms_written` is true. Offline: `pytest tests/test_route_claim.py::test_route_collect_incident_report_number`. Needs no `police_report`, no `claim_police_intake` row, and no collect SMS. Live PD path: [pd-path-demo.md](pd-path-demo.md).
+Expect `CollectIncidentReportNumber` / `PdClaimsAgent` (R2.0). An SMS is written to `"iceberg-base"."agent_ops".outbound_message` (no carrier) and, when `sms_written` is true, a document row is saved to `"iceberg-base"."agent_ops".entry_document`. Offline: `pytest tests/test_route_claim.py::test_route_collect_incident_report_number`. Needs no `police_report`, no `incident_report_number` checkpoint row, and no collect SMS. Live PD path: [pd-path-demo.md](pd-path-demo.md).
 
 ### R2.0b ASK_TRUE — WaitForIncidentNumber
 
@@ -230,7 +230,7 @@ Expect `CollectIncidentReportNumber` / `PdClaimsAgent` (R2.0). An SMS is written
 Please process claim 401.
 ```
 
-Expect `WaitForIncidentNumber` / `PdClaimsAgent` (R2.0b), write `write_audit_event` (no second SMS). Offline: `pytest tests/test_route_claim.py::test_route_wait_for_incident_number_after_sms`. Needs no police, no intake number, and a `claim_outbound_message` row with `purpose_code=COLLECT_INCIDENT_REPORT_NUMBER`. Status: `Has an SMS been sent for claim 401?` (no specialist write). Live PD path: [pd-path-demo.md](pd-path-demo.md) snapshot A0b.
+Expect `WaitForIncidentNumber` / `PdClaimsAgent` (R2.0b), write `write_audit_event` (no second SMS). Offline: `pytest tests/test_route_claim.py::test_route_wait_for_incident_number_after_sms`. Needs no police, no intake number, and an `"iceberg-base"."agent_ops".outbound_message` row with `pack_id = 'claims'`, `entry_id = '401'`, and `purpose_code=COLLECT_INCIDENT_REPORT_NUMBER`. Status: `Has an SMS been sent for claim 401?` (no specialist write). Live PD path: [pd-path-demo.md](pd-path-demo.md) snapshot A0b.
 
 ### R2.1 ASK_TRUE — RequestPoliceReport
 
@@ -238,7 +238,7 @@ Expect `WaitForIncidentNumber` / `PdClaimsAgent` (R2.0b), write `write_audit_eve
 Please process claim 401.
 ```
 
-Expect `RequestPoliceReport` / `PdClaimsAgent` (R2.1). The police-report letter is written on this step for the **incident report number** (not claim id). Offline: `pytest tests/test_route_claim.py::test_route_missing_police_report`. Apply intake DDL before the live write. Needs `claim_police_intake` present and no `police_report` row. Live PD path: [pd-path-demo.md](pd-path-demo.md).
+Expect `RequestPoliceReport` / `PdClaimsAgent` (R2.1). The police-report letter is written on this step for the **incident report number** (not claim id). Offline: `pytest tests/test_route_claim.py::test_route_missing_police_report`. Apply `01_agent_ops.sql` before the live write. Needs an `"iceberg-base"."agent_ops".entry_checkpoint_response` row with `checkpoint_key = 'incident_report_number'` and no `police_report` row. Live PD path: [pd-path-demo.md](pd-path-demo.md).
 
 ### R2.2 ASK_TRUE — DetermineFault
 

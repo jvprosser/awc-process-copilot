@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from entry_ops_mcp.sql_utils import coerce_bool, qualify, sql_quote, validate_ident
+from entry_ops_mcp.sql_utils import (
+    coerce_bool,
+    get_agent_ops_schema,
+    qualify,
+    sql_quote,
+    validate_ident,
+)
 
 def claim_spine_sql(claim_id: int | str, database: str) -> str:
     db = validate_ident(database, "database")
@@ -117,6 +123,8 @@ def claim_routing_signals_sql(claim_id: int | str, database: str) -> str:
     """
     db = validate_ident(database, "database")
     cid = int(claim_id)
+    ops = qualify(get_agent_ops_schema())
+    entry = sql_quote(str(cid))
     return f"""
 WITH
 sub AS (
@@ -144,18 +152,27 @@ pr AS (
   SELECT COUNT(*) AS cnt, MIN(police_report_id) AS police_report_id
   FROM {qualify(db)}.police_report WHERE claim_id = {cid}
 ),
+intake_latest AS (
+  SELECT TRIM(response_value) AS incident_report_number,
+         ROW_NUMBER() OVER (ORDER BY created_at DESC) AS rn
+  FROM {ops}.entry_checkpoint_response
+  WHERE pack_id = 'claims'
+    AND entry_id = {entry}
+    AND checkpoint_key = 'incident_report_number'
+    AND response_value IS NOT NULL
+    AND TRIM(response_value) <> ''
+),
 intake AS (
   SELECT COUNT(*) AS cnt,
-         MIN(incident_report_number) AS incident_report_number
-  FROM {qualify(db)}.claim_police_intake
-  WHERE claim_id = {cid}
-    AND incident_report_number IS NOT NULL
-    AND TRIM(incident_report_number) <> ''
+         MAX(incident_report_number) AS incident_report_number
+  FROM intake_latest
+  WHERE rn = 1
 ),
 sms AS (
   SELECT COUNT(*) AS cnt
-  FROM {qualify(db)}.claim_outbound_message
-  WHERE claim_id = {cid}
+  FROM {ops}.outbound_message
+  WHERE pack_id = 'claims'
+    AND entry_id = {entry}
     AND purpose_code = 'COLLECT_INCIDENT_REPORT_NUMBER'
 ),
 fd AS (

@@ -2,7 +2,7 @@
 
 Three new collision claims, each built so `intake_and_route` stops on **R4.1a** `RequestSubroDecision`. All three read the same Team Precedent file, `packs/claims/precedents/subro_waiver_approved.md`. That file is not a Trino table. On the R4.1a route, `intake_and_route` attaches that markdown as `checkpoint_precedent`. `get_checkpoint_precedent` remains registered as a read-only tool and returns the same file. The `pursue-1` / `PURSUE` bullet is the shared precedent.
 
-Lake SQL is Trino ANSI against `"iceberg-base"."car_insurance_claims"`. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
+Application-table SQL is Trino ANSI against `"iceberg-base"."car_insurance_claims"`. Checkpoint and precedent SQL is against `"iceberg-base"."agent_ops"` and filters `pack_id = 'claims'` plus `entry_id`. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
 
 Leave claims **401**, **402**, **403**, and **404** alone. Claim 401 on the full seed has case **8801**, recovery **8901**, and a net recoverable of `$4,080`, so it opens a case instead of asking PURSUE or WAIVE.
 
@@ -63,23 +63,7 @@ DELETE FROM "iceberg-base"."car_insurance_claims".loss_event
 WHERE loss_event_id IN (311, 312, 313);
 ```
 
-Checkpoint storage, if the table is not already present (`ddl/trino_iceberg/01_agent_ops.sql`):
-
-```sql
-CREATE TABLE IF NOT EXISTS "iceberg-base"."agent_ops".entry_checkpoint_response (
-  checkpoint_id   VARCHAR,
-  pack_id         VARCHAR,
-  entry_id        VARCHAR,
-  checkpoint_key  VARCHAR,
-  response_value  VARCHAR,
-  response_notes  VARCHAR,
-  reason_code     VARCHAR,
-  responded_by    VARCHAR,
-  run_id          VARCHAR,
-  created_at      TIMESTAMP(6)
-)
-WITH (format = 'PARQUET', format_version = 2, partitioning = ARRAY['pack_id', 'day(created_at)']);
-```
+Apply the shared operational tables once from [`ddl/trino_iceberg/01_agent_ops.sql`](../ddl/trino_iceberg/01_agent_ops.sql) if `"iceberg-base"."agent_ops".entry_checkpoint_response` is not already present.
 
 ---
 
@@ -174,6 +158,11 @@ JOIN "iceberg-base"."car_insurance_claims".loss_event le
 JOIN "iceberg-base"."car_insurance_claims".insurance_policy p
   ON p.policy_id = c.policy_id
 WHERE c.claim_id IN (411, 412, 413);
+
+SELECT pack_id, entry_id, checkpoint_key, response_value
+FROM "iceberg-base"."agent_ops".entry_checkpoint_response
+WHERE pack_id = 'claims' AND entry_id IN ('411', '412', '413');
+-- expect 0 rows
 ```
 
 Each row should be `OPEN` with `loss_date` on or before `2026-01-01`.

@@ -131,38 +131,6 @@ WITH (
 );
 
 
-CREATE TABLE IF NOT EXISTS "iceberg-base"."underwriting".data_enrichment_request (
-  enrichment_id             VARCHAR    COMMENT 'PK. Third-party data request id.',
-  submission_id             BIGINT    COMMENT 'FK -> submissions.submission_id.',
-  provider_type             VARCHAR    COMMENT 'Allow-listed provider. INSPECTION.',
-  run_id                    VARCHAR    COMMENT 'Agent run id.',
-  created_at                TIMESTAMP(6) COMMENT 'Row creation timestamp.'
-
-)
-COMMENT 'Inspection / data order (write_data_enrichment_request).'
-WITH (
-  format = 'PARQUET',
-  format_version = 2,
-  partitioning = ARRAY['provider_type']
-);
-
-
-CREATE TABLE IF NOT EXISTS "iceberg-base"."underwriting".referral_queue (
-  referral_id               VARCHAR    COMMENT 'PK. Referral row id.',
-  submission_id             BIGINT    COMMENT 'FK -> submissions.submission_id.',
-  queue_code                VARCHAR    COMMENT 'SENIOR_UW.',
-  run_id                    VARCHAR    COMMENT 'Agent run id.',
-  created_at                TIMESTAMP(6) COMMENT 'Row creation timestamp.'
-
-)
-COMMENT 'Senior underwriter queue (write_referral_queue).'
-WITH (
-  format = 'PARQUET',
-  format_version = 2,
-  partitioning = ARRAY['queue_code']
-);
-
-
 CREATE TABLE IF NOT EXISTS "iceberg-base"."underwriting".person (
   party_id                  BIGINT    COMMENT 'PK. Demo underwriter party id (14 = Riley Cho).',
   first_name                VARCHAR    COMMENT 'Given name.',

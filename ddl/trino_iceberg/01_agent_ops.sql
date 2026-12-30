@@ -99,3 +99,19 @@ CREATE TABLE IF NOT EXISTS "iceberg-base"."agent_ops".entry_document (
   format_version = 2,
   partitioning = ARRAY['pack_id', 'day(created_at)']
 );
+
+CREATE TABLE IF NOT EXISTS "iceberg-base"."agent_ops".outbound_message (
+  message_id       VARCHAR,
+  pack_id          VARCHAR,
+  entry_id         VARCHAR,
+  purpose_code     VARCHAR,
+  channel_code     VARCHAR,
+  recipient_sha256 VARCHAR,
+  document_id      VARCHAR,
+  run_id           VARCHAR,
+  created_at       TIMESTAMP(6)
+) WITH (
+  format = 'PARQUET',
+  format_version = 2,
+  partitioning = ARRAY['pack_id', 'day(created_at)']
+);

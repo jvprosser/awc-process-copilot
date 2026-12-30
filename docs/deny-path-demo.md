@@ -1,6 +1,6 @@
 # Deny path demo (claim 404)
 
-Lake resets below are Trino ANSI SQL against `"iceberg-base"."car_insurance_claims"`. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
+Application-table SQL below is Trino ANSI against `"iceberg-base"."car_insurance_claims"`. Audit and document rows live in `"iceberg-base"."agent_ops"` and filter `pack_id = 'claims'` plus `entry_id = '404'`. Do not use Impala `INSERT INTO TABLE`, `REFRESH`, or `INVALIDATE METADATA`.
 
 
 Repeatable demo of **DENIED** as the other terminal status for a claim, using the `claims-copilot` bundle. Claims that are not denied are just **CLOSED** (Closeout on seed **403**). YAML chooses the lane; the LLM does not.
@@ -30,7 +30,7 @@ Skip if already done this session. These checks are for the operator, not the ha
 2. Operator check, from a specialist that has `run_named_query`: `op` `list`, `pack_id` `claims`. The list must include `get_deny_view` and `deny_claim`.
 3. `packs/claims/playbook/playbook.yaml` R6.* actions list `get_deny_view` / `deny_claim`. A letter is saved only when the user asks (`save_entry_artifact` with `user_requested`).
 4. The deny sub-agent is `agent_bundles/claims-copilot/agents/deny-agent.md`.
-5. Claim **404** must exist. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_seed_data.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_data.sql). Already-loaded 401/402/403 lake: run [`ddl/trino_iceberg/car_insurance_claims_seed_404.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_404.sql) once.
+5. Claim **404** must exist. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_seed_data.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_data.sql). Already-loaded 401/402/403 lake: run [`ddl/trino_iceberg/car_insurance_claims_seed_404.sql`](../ddl/trino_iceberg/car_insurance_claims_seed_404.sql) once. Apply the shared operational tables once from [`ddl/trino_iceberg/01_agent_ops.sql`](../ddl/trino_iceberg/01_agent_ops.sql).
 
 Do **not** paste Closeout for this demo. CLOSED **403** is a different story.
 
@@ -111,7 +111,7 @@ New Orchestrator chat:
 Please process claim 404.
 ```
 
-**Pass:** `next_step=DenyUnlawfulOperation`, `agent_role=DenyAgent`, probe **R6.1**, `deny_claim` `ok=true`, `claim_status_code=DENIED`. `routing_summary` says a denial letter is recommended and will not be drafted unless you ask. No `claim_*_letter.txt` unless you asked to write it. Orchestrator Goal supplies `run_id` (`demo-404-e2e`).
+**Pass:** `next_step=DenyUnlawfulOperation`, `agent_role=DenyAgent`, probe **R6.1**, `deny_claim` `ok=true`, `claim_status_code=DENIED`. `routing_summary` says a denial letter is recommended and will not be drafted unless you ask. No `"iceberg-base"."agent_ops".entry_document` letter row unless you asked to write it. Orchestrator Goal supplies `run_id` (`demo-404-e2e`).
 
 ```sql
 SELECT claim_id, claim_status_code
@@ -159,13 +159,21 @@ LIMIT 5;
 
 ## 5. Optional letter
 
-Same or new chat — only if you want the `.txt` draft:
+Same or new chat — only if you want the saved draft:
 
 ```text
 Please write the recommended letter for claim 404.
 ```
 
-**Pass:** Deny Agent drafts from `get_deny_view` (operators, policy dates, narrative). `save_claim_letter` writes `claim_404_letter.txt`. Does not send mail.
+**Pass:** Deny Agent drafts from `get_deny_view` (operators, policy dates, narrative). `save_entry_artifact` writes a letter row to `"iceberg-base"."agent_ops".entry_document` with `pack_id = 'claims'` and `entry_id = '404'`. Does not send mail.
+
+```sql
+SELECT document_id, pack_id, entry_id, doc_type, direction, created_at
+FROM "iceberg-base"."agent_ops".entry_document
+WHERE pack_id = 'claims' AND entry_id = '404' AND doc_type = 'letter'
+ORDER BY created_at DESC
+LIMIT 5;
+```
 
 ---
 
@@ -185,6 +193,12 @@ SELECT CAST(5204 AS BIGINT), CAST(303 AS BIGINT), CAST(501 AS BIGINT),
 UPDATE "iceberg-base"."car_insurance_claims".claim
 SET claim_status_code = 'OPEN'
 WHERE claim_id = 404;
+
+DELETE FROM "iceberg-base"."agent_ops".agent_run_audit
+WHERE pack_id = 'claims' AND entry_id = '404';
+
+DELETE FROM "iceberg-base"."agent_ops".entry_document
+WHERE pack_id = 'claims' AND entry_id = '404';
 
 
 SELECT claim_id, claim_status_code

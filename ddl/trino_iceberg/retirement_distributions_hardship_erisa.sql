@@ -119,23 +119,6 @@ WITH (
   partitioning = ARRAY['tax_year']
 );
 
-CREATE TABLE IF NOT EXISTS "iceberg-base"."retirement_distributions".distribution_outbound_notice (
-  notice_id                   BIGINT,
-  distribution_request_id     BIGINT,
-  purpose_code                VARCHAR,
-  channel_code                VARCHAR,
-  body_text                   VARCHAR,
-  run_id                      VARCHAR,
-  created_at                  TIMESTAMP(6)
-
-)
-COMMENT 'Outbound client notice written by send_client_notice.'
-WITH (
-  format = 'PARQUET',
-  format_version = 2,
-  partitioning = ARRAY['purpose_code']
-);
-
 -- Backfill existing 7001–7003 amounts; insert remaining demo rows.
 -- Skip INSERTs that already exist if re-running.
 

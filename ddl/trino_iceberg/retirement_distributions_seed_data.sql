@@ -17,7 +17,6 @@
 
 
 -- Optional cleanup (uncomment for re-seed)
--- TRUNCATE TABLE distribution_outbound_notice;
 -- TRUNCATE TABLE distribution_emergency_ytd;
 -- TRUNCATE TABLE distribution_court_order;
 -- TRUNCATE TABLE distribution_qdro;
