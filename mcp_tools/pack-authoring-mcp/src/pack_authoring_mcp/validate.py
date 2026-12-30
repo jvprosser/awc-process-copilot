@@ -11,7 +11,11 @@ from typing import Any
 
 import yaml
 
-from entry_ops_core.checkpoints import get_allowed_checkpoints
+from entry_ops_core.checkpoints import (
+    get_allowed_checkpoints,
+    get_allowed_reason_codes,
+    get_checkpoint_override_parents,
+)
 from entry_ops_core.ontology_sync import is_numeric, load_ontology
 from entry_ops_core.pack import load_pack
 
@@ -316,6 +320,11 @@ def _playbook(
     for key in allowed:
         if not _CHECKPOINT.match(key):
             _err(errors, "R-PB-04", f"bad checkpoint_key {key}")
+    try:
+        get_checkpoint_override_parents(playbook)
+        get_allowed_reason_codes(playbook)
+    except ValueError as exc:
+        _err(errors, "R-PB-04", str(exc))
     _voxtral(actions, playbook, errors)
     writes = set((catalog.get("writes") or {}))
     for probe_id, action in actions.items():

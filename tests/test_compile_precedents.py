@@ -66,3 +66,135 @@ def test_scrub_clusters_and_drops_the_outlier(tmp_path: Path):
     waive = next(item for item in manifest["bullets"] if item["response_value"] == "WAIVE")
     assert waive["checkpoint_ids"] == ["chk-waive-1", "chk-waive-2", "chk-waive-3"]
     assert "chk-outlier-1" not in blob
+
+
+def _parent_rows():
+    rows = []
+    for idx, entry in enumerate(("411", "412", "413"), start=1):
+        rows.append(
+            {
+                "checkpoint_id": f"chk-p-{idx}",
+                "entry_id": entry,
+                "checkpoint_key": "subro_waiver_approved",
+                "response_value": "PURSUE",
+                "response_notes": "",
+                "reason_code": "REPEAT_ADVERSE_CARRIER",
+                "created_at": f"2026-12-1{idx}T18:00:00Z",
+            }
+        )
+    rows.append(
+        {
+            "checkpoint_id": "chk-stale-child",
+            "entry_id": "411",
+            "checkpoint_key": "subro_override_reason",
+            "response_value": "old waive note",
+            "response_notes": "old waive note",
+            "reason_code": "UNECONOMICAL_RECOVERY",
+            "created_at": "2026-12-01T18:00:00Z",
+        }
+    )
+    return rows
+
+
+def test_from_trino_select_filters_pack_id():
+    seen: list[str] = []
+
+    def lookup(sql: str):
+        seen.append(sql)
+        return _parent_rows()
+
+    compiler.compile_from_trino("claims", query_rows=lookup, dry_run=True)
+    checkpoint_sql = next(sql for sql in seen if "entry_checkpoint_response" in sql)
+    assert '"iceberg-base"."agent_ops".entry_checkpoint_response' in checkpoint_sql
+    assert "pack_id = 'claims'" in checkpoint_sql
+
+
+def test_from_trino_groups_structured_codes_and_ignores_stale_children():
+    labels = {
+        "subro_waiver_approved": {
+            "PURSUE": {
+                "REPEAT_ADVERSE_CARRIER": "Repeat adverse carrier (batch recovery potential)"
+            }
+        }
+    }
+    candidates = compiler.compile_trino_candidates(
+        "claims",
+        _parent_rows(),
+        min_citations=3,
+        labels=labels,
+        parents={"subro_override_reason": "subro_waiver_approved"},
+    )
+    assert len(candidates) == 1
+    item = candidates[0]
+    assert item["reason_code"] == "REPEAT_ADVERSE_CARRIER"
+    assert item["citation_count"] == 3
+    assert item["source_type"] == "STRUCTURED_CODE"
+    assert item["summary_text"] == "Repeat adverse carrier (batch recovery potential)"
+
+
+def test_from_trino_write_candidates_preserves_reviewed_rows():
+    labels = {
+        "subro_waiver_approved": {
+            "PURSUE": {
+                "REPEAT_ADVERSE_CARRIER": "Repeat adverse carrier (batch recovery potential)"
+            }
+        }
+    }
+    candidates = compiler.compile_trino_candidates(
+        "claims",
+        _parent_rows(),
+        min_citations=3,
+        labels=labels,
+        parents={"subro_override_reason": "subro_waiver_approved"},
+    )
+    written: list[str] = []
+    compiler.write_candidates(
+        candidates,
+        [
+            {
+                "precedent_id": candidates[0]["precedent_id"],
+                "status": "APPROVED",
+                "summary_text": "Lead text",
+                "reviewed_by": "lead",
+                "reviewed_at": "2026-12-20T00:00:00Z",
+            }
+        ],
+        schema="agent_ops",
+        execute_dml=lambda sql: written.append(sql) or "OK",
+        sql_quote=lambda value: "NULL" if value is None else f"'{value}'",
+        qualify=lambda schema: f'"iceberg-base"."{schema}"',
+    )
+    assert len(written) == 1
+    assert written[0].startswith("UPDATE ")
+    assert "citation_count" in written[0]
+    assert "summary_text" not in written[0]
+    assert "status" not in written[0]
+    assert "reviewed_by" not in written[0]
+
+    written.clear()
+    compiler.write_candidates(
+        candidates,
+        [{"precedent_id": candidates[0]["precedent_id"], "status": "REJECTED"}],
+        schema="agent_ops",
+        execute_dml=lambda sql: written.append(sql) or "OK",
+        sql_quote=lambda value: "NULL" if value is None else f"'{value}'",
+        qualify=lambda schema: f'"iceberg-base"."{schema}"',
+    )
+    assert written == []
+
+    written.clear()
+    compiler.write_candidates(
+        candidates,
+        [{"precedent_id": candidates[0]["precedent_id"], "status": "GRADUATED"}],
+        schema="agent_ops",
+        execute_dml=lambda sql: written.append(sql) or "OK",
+        sql_quote=lambda value: "NULL" if value is None else f"'{value}'",
+        qualify=lambda schema: f'"iceberg-base"."{schema}"',
+    )
+    assert written == []
+
+
+def test_input_file_cli_still_compiles(tmp_path: Path):
+    rows = compiler.load_jsonl(FIXTURE)
+    written = compiler.compile_records(rows, tmp_path, min_citations=3)
+    assert written

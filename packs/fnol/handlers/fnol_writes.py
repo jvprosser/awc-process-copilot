@@ -92,8 +92,9 @@ def _audit_and_ok(
     rid: str,
     event: dict[str, Any],
     payload: dict[str, Any],
+    pack_id: str = "fnol",
 ) -> str:
-    audit_sql = insert_audit_event_sql(db, event)
+    audit_sql = insert_audit_event_sql(pack_id, event)
     audit_result = dml(audit_sql)
     if isinstance(audit_result, str) and audit_result.startswith("Error:"):
         payload["ok"] = False
@@ -119,6 +120,7 @@ def _stamp_status(
     terminal: bool,
     query_rows: QueryFn | None = None,
     execute_dml: DmlFn | None = None,
+    pack_id: str = "fnol",
 ) -> str:
     qr = _need_query(query_rows)
     dml = _need_dml(execute_dml)
@@ -185,6 +187,7 @@ def _stamp_status(
             },
         },
         payload,
+        pack_id=pack_id,
     )
 
 
@@ -195,6 +198,7 @@ def deny_fnol(
     *,
     query_rows: QueryFn | None = None,
     execute_dml: DmlFn | None = None,
+    pack_id: str = "fnol",
 ) -> str:
     return _stamp_status(
         run_id=run_id,
@@ -208,6 +212,7 @@ def deny_fnol(
         terminal=True,
         query_rows=query_rows,
         execute_dml=execute_dml,
+        pack_id=pack_id,
     )
 
 
@@ -218,6 +223,7 @@ def close_fnol_incident_only(
     *,
     query_rows: QueryFn | None = None,
     execute_dml: DmlFn | None = None,
+    pack_id: str = "fnol",
 ) -> str:
     return _stamp_status(
         run_id=run_id,
@@ -231,6 +237,7 @@ def close_fnol_incident_only(
         terminal=True,
         query_rows=query_rows,
         execute_dml=execute_dml,
+        pack_id=pack_id,
     )
 
 
@@ -241,6 +248,7 @@ def review_fnol(
     *,
     query_rows: QueryFn | None = None,
     execute_dml: DmlFn | None = None,
+    pack_id: str = "fnol",
 ) -> str:
     return _stamp_status(
         run_id=run_id,
@@ -254,6 +262,7 @@ def review_fnol(
         terminal=True,
         query_rows=query_rows,
         execute_dml=execute_dml,
+        pack_id=pack_id,
     )
 
 
@@ -276,6 +285,7 @@ def convert_fnol_to_claim(
     *,
     query_rows: QueryFn | None = None,
     execute_dml: DmlFn | None = None,
+    pack_id: str = "fnol",
 ) -> str:
     qr = _need_query(query_rows)
     dml = _need_dml(execute_dml)
@@ -332,6 +342,7 @@ def convert_fnol_to_claim(
                 },
             },
             payload,
+            pack_id=pack_id,
         )
 
     cid = fnol_converted_claim_id(fid)
@@ -460,4 +471,5 @@ def convert_fnol_to_claim(
             },
         },
         payload,
+        pack_id=pack_id,
     )

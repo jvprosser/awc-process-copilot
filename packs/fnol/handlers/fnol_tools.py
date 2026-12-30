@@ -74,6 +74,7 @@ def get_fnol_routing_signals(
     fnol_id: str,
     database: str | None = None,
     *,
+    pack_id: str = "fnol",
     query_rows: QueryFn | None = None,
 ) -> str:
     qr = query_rows
@@ -97,7 +98,7 @@ def get_fnol_routing_signals(
     try:
         signal_rows = qr(claim_sql.fnol_routing_signals_sql(fid, db))
         spine_rows = qr(claim_sql.fnol_spine_sql(fid, db))
-        checkpoint_rows = qr(latest_checkpoint_sql(db, fid))
+        checkpoint_rows = qr(latest_checkpoint_sql(pack_id, fid))
     except Exception as exc:
         return json.dumps({"error": str(exc), "fnol_id": int(fid), "database": db})
 

@@ -35,8 +35,8 @@ On `RequestSubroDecision`, `intake_and_route` attaches `checkpoint_precedent` di
 Run this before every demo. It removes only 411–413.
 
 ```sql
-DELETE FROM "iceberg-base"."car_insurance_claims".entry_checkpoint_response
-WHERE entry_id IN ('411', '412', '413');
+DELETE FROM "iceberg-base"."agent_ops".entry_checkpoint_response
+WHERE pack_id = 'claims' AND entry_id IN ('411', '412', '413');
 
 DELETE FROM "iceberg-base"."car_insurance_claims".claim_payment
 WHERE claim_id IN (411, 412, 413);
@@ -63,20 +63,22 @@ DELETE FROM "iceberg-base"."car_insurance_claims".loss_event
 WHERE loss_event_id IN (311, 312, 313);
 ```
 
-Checkpoint storage, if the table is not already present (`ddl/trino_iceberg/entry_checkpoint_response.sql`):
+Checkpoint storage, if the table is not already present (`ddl/trino_iceberg/01_agent_ops.sql`):
 
 ```sql
-CREATE TABLE IF NOT EXISTS "iceberg-base"."car_insurance_claims".entry_checkpoint_response (
+CREATE TABLE IF NOT EXISTS "iceberg-base"."agent_ops".entry_checkpoint_response (
   checkpoint_id   VARCHAR,
+  pack_id         VARCHAR,
   entry_id        VARCHAR,
   checkpoint_key  VARCHAR,
   response_value  VARCHAR,
   response_notes  VARCHAR,
+  reason_code     VARCHAR,
   responded_by    VARCHAR,
   run_id          VARCHAR,
   created_at      TIMESTAMP(6)
 )
-WITH (format = 'PARQUET', format_version = 2);
+WITH (format = 'PARQUET', format_version = 2, partitioning = ARRAY['pack_id', 'day(created_at)']);
 ```
 
 ---
@@ -193,3 +195,50 @@ To accept the precedent and waive, reply on that claim:
 `WAIVE`
 
 Expect `WaiveSubrogation`. A reason is not required under `$1,000`. To show the reason gate instead, reply `PURSUE` with no explanation. Expect `RequestSubroPursueReason`, then send the reason in the next turn.
+
+---
+
+## 4. Live Precedent Memory
+
+Live mode reads Trino first. `PRECEDENT_SOURCE` defaults to `trino` when `TRINO_STUB_MODE` is off. Until three distinct claims share a structured `reason_code`, or a lead marks a `checkpoint_precedent` row `APPROVED`, `REJECTED`, or `GRADUATED`, `PRECEDENT_FILE_FALLBACK=1` still serves the bundled file. Claim **411** then shows the same `pursue-1` / `repeat adverse carrier` bullet as the file demo. Stub claim **401** keeps that file path because stub mode never opens Trino.
+
+Apply the shared operational tables once from `ddl/trino_iceberg/01_agent_ops.sql`. `reason_code` is already on `"iceberg-base"."agent_ops".entry_checkpoint_response`, and `checkpoint_precedent` lives in the same schema.
+
+After the three demo claims exist and their checkpoints are cleared, backfill a structured pursue code:
+
+```sql
+UPDATE "iceberg-base"."agent_ops".entry_checkpoint_response
+SET reason_code = 'REPEAT_ADVERSE_CARRIER'
+WHERE pack_id = 'claims'
+  AND entry_id IN ('411', '412', '413')
+  AND checkpoint_key = 'subro_waiver_approved';
+```
+
+If those claims have no checkpoint rows yet, record `PURSUE` with `reason_code` `REPEAT_ADVERSE_CARRIER` on each, then clear only the rows that would change the next route if you still need `RequestSubroDecision` on 411. Three distinct `entry_id`s with that code are enough for the live reader.
+
+Compile and review from Trino only. The procedure is [compile-precedents.md](compile-precedents.md). Preview, then write candidates:
+
+```bash
+python3 scripts/compile_precedents.py --from-trino --pack-id claims --dry-run
+python3 scripts/compile_precedents.py --from-trino --pack-id claims --write-candidates
+```
+
+Do not pass `--input-file`. Runtime agents never write `checkpoint_precedent`.
+
+A lead publishes or retires a bullet with SQL, not a bundle rebuild:
+
+```sql
+UPDATE "iceberg-base"."agent_ops".checkpoint_precedent
+SET status = 'APPROVED',
+    summary_text = 'Repeat adverse carrier (batch recovery potential)',
+    reviewed_by = 'lead',
+    reviewed_at = CURRENT_TIMESTAMP,
+    updated_at = CURRENT_TIMESTAMP
+WHERE pack_id = 'claims'
+  AND checkpoint_key = 'subro_waiver_approved'
+  AND reason_code = 'REPEAT_ADVERSE_CARRIER';
+```
+
+Set `REJECTED` to hide a live count. Set `GRADUATED` only after a `playbook.yaml` CEL rule for that pattern has landed. `GRADUATED` retires the advisory bullet. It does not change routing.
+
+After three distinct claims hold `REPEAT_ADVERSE_CARRIER`, `Process claim 411.` on a cleared 411 shows the live label `Repeat adverse carrier (batch recovery potential)`. The bundled fallback bullet stays `repeat adverse carrier`. An `APPROVED` `summary_text` edit is visible on the next chat after `PRECEDENT_CACHE_TTL_SECONDS` (default 60) with no bundle rebuild.

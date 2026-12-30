@@ -63,6 +63,8 @@ def test_record_checkpoint_inserts_quoted_entry_and_audit():
     assert payload["entry_id"] == "401"
     assert "'401'" in captured[0]
     assert "entry_checkpoint_response" in captured[0]
-    assert '"iceberg-base"."car_insurance_claims"' in captured[0]
+    assert '"iceberg-base"."agent_ops".entry_checkpoint_response' in captured[0]
+    assert "pack_id" in captured[0]
+    assert "'claims'" in captured[0]
     assert "CHECKPOINT_RECORDED" in captured[1]
     assert "entry_id = 401" not in captured[0]

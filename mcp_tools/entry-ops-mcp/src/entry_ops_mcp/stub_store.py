@@ -16,6 +16,7 @@ _QUEUE_LABELS = frozenset(
 _checkpoints: dict[tuple[str, str, str], dict[str, Any]] = {}
 _writes: list[dict[str, Any]] = []
 _overlays: dict[tuple[str, str, str], dict[str, Any]] = {}
+_documents: list[dict[str, Any]] = []
 _loaded_from: str | None = None
 
 _DAMAGE_BANDS = {
@@ -36,12 +37,17 @@ def is_stub_mode() -> bool:
     return os.getenv("TRINO_STUB_MODE", "").strip().lower() in {"1", "true", "yes"}
 
 
+def is_cdf_stub_mode() -> bool:
+    return os.getenv("CDF_STUB_MODE", "").strip().lower() in {"1", "true", "yes"}
+
+
 def reset_stub_state() -> None:
     """Drop memory. A state file is rewritten only when TRINO_STUB_STATE_PATH is set."""
     global _loaded_from
     _checkpoints.clear()
     _writes.clear()
     _overlays.clear()
+    _documents.clear()
     _loaded_from = None
     path = _state_path()
     if path is not None:
@@ -81,6 +87,7 @@ def record_checkpoint(
     response_notes: str | None,
     run_id: str,
     checkpoint_id: str,
+    reason_code: str | None = None,
 ) -> None:
     _ensure_loaded()
     record = {
@@ -89,6 +96,7 @@ def record_checkpoint(
         "checkpoint_key": checkpoint_key,
         "response_value": response_value,
         "response_notes": response_notes,
+        "reason_code": reason_code,
         "responded_by": "stub_user",
         "run_id": run_id,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -256,6 +264,64 @@ def append_write(pack_id: str, label: str, params: dict[str, Any]) -> None:
 def write_log() -> list[dict[str, Any]]:
     _ensure_loaded()
     return list(_writes)
+
+
+def record_document(record: dict[str, Any]) -> None:
+    _documents.append(dict(record))
+
+
+def list_documents(
+    pack_id: str,
+    entry_type: str,
+    entry_id: str,
+    direction: str = "",
+    doc_type: str = "",
+) -> list[dict[str, Any]]:
+    latest: dict[str, dict[str, Any]] = {}
+    for record in _documents:
+        if (
+            str(record.get("pack_id")) != str(pack_id)
+            or str(record.get("entry_type")) != str(entry_type)
+            or str(record.get("entry_id")) != str(entry_id)
+        ):
+            continue
+        if direction and str(record.get("direction")) != direction:
+            continue
+        if doc_type and str(record.get("doc_type")) != doc_type:
+            continue
+        latest[str(record.get("document_id"))] = record
+    columns = (
+        "document_id",
+        "direction",
+        "doc_type",
+        "mime_type",
+        "content_uri",
+        "object_version_id",
+        "sha256",
+        "byte_size",
+        "ocr_confidence",
+        "source_system",
+        "created_at",
+    )
+    return [{column: row.get(column) for column in columns} for row in latest.values()]
+
+
+def get_document(
+    pack_id: str,
+    entry_type: str,
+    entry_id: str,
+    document_id: str,
+) -> dict[str, Any] | None:
+    found = None
+    for record in _documents:
+        if (
+            str(record.get("pack_id")) == str(pack_id)
+            and str(record.get("entry_type")) == str(entry_type)
+            and str(record.get("entry_id")) == str(entry_id)
+            and str(record.get("document_id")) == str(document_id)
+        ):
+            found = record
+    return dict(found) if found is not None else None
 
 
 def _state_path() -> Path | None:

@@ -11,6 +11,7 @@ from uuid import uuid4
 from entry_ops_core.entry import build_entry_graph, resolve_pack, route_entry, validate_entry_graph
 from entry_ops_core.named_catalog import load_catalog
 from entry_ops_core.pack import Pack, load_pack
+from entry_ops_mcp.canvas_preview import get_canvas_preview_mode
 from entry_ops_mcp.precedent import read_checkpoint_precedent
 
 QueryFn = Callable[..., dict[str, Any]]
@@ -146,6 +147,7 @@ def intake_and_route(
     route["entry_id"] = str(entry_id)
     route["run_id"] = f"run-{pack_id}-{entry_id}-{uuid4().hex[:8]}"
     route["validation"] = {"valid": True}
+    route["canvas_preview_mode"] = get_canvas_preview_mode()
     return route
 
 
@@ -195,6 +197,7 @@ def record_checkpoint_and_route(
     checkpoint_key: str = "",
     response_value: str = "",
     response_notes: str = "",
+    reason_code: str = "",
     *,
     query: QueryFn | None = None,
     write_checkpoint: WriteFn | None = None,
@@ -215,6 +218,7 @@ def record_checkpoint_and_route(
         pack_id,
         database,
         response_notes,
+        reason_code,
     )
     written = json.loads(raw) if isinstance(raw, str) else dict(raw)
     if not written.get("ok"):

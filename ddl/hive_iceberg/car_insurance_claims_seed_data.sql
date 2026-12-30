@@ -44,7 +44,6 @@
 USE car_insurance_claims;
 
 -- Optional cleanup (uncomment for idempotent re-seed on empty-or-replace workflows)
--- TRUNCATE TABLE litigation_task;
 -- TRUNCATE TABLE claim_lifecycle_event;
 -- TRUNCATE TABLE fraud_assessment;
 -- TRUNCATE TABLE litigation_case;

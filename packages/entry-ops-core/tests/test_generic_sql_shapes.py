@@ -101,7 +101,13 @@ def test_generic_sql_pack_routes_and_rejects_a_missing_row(tmp_path, monkeypatch
     def query_rows(sql: str, params=None):
         calls.append(sql)
         if "ROW_NUMBER" in sql:
-            return [{"checkpoint_key": "gate", "response_value": "YES"}]
+            return [
+                {
+                    "checkpoint_key": "gate",
+                    "response_value": "YES",
+                    "response_notes": "noted",
+                }
+            ]
         entry = (params or [None])[0]
         if "widget_signals" in sql:
             return [{"status": "OPEN"}]
@@ -126,7 +132,11 @@ def test_generic_sql_pack_routes_and_rejects_a_missing_row(tmp_path, monkeypatch
     )
     assert spine["case_exists"] is True
     assert signals["checkpoints"] == {"gate": "YES"}
-    assert any("ROW_NUMBER" in sql for sql in calls)
+    checkpoint_sql = next(sql for sql in calls if "ROW_NUMBER" in sql)
+    assert "pack_id = 'widget'" in checkpoint_sql
+    assert "entry_id = '1001'" in checkpoint_sql
+    assert "response_notes" in checkpoint_sql
+    assert '"agent_ops".entry_checkpoint_response' in checkpoint_sql
     built = build_entry_graph("widget", "widget", "1001", spine, signals)
     case = json.loads(Path(built["artifact_path"]).read_text(encoding="utf-8"))
     assert case["case_exists"] is True

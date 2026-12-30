@@ -6,3 +6,4 @@
 CREATE SCHEMA IF NOT EXISTS "iceberg-base"."car_insurance_claims";
 CREATE SCHEMA IF NOT EXISTS "iceberg-base"."underwriting";
 CREATE SCHEMA IF NOT EXISTS "iceberg-base"."retirement_distributions";
+CREATE SCHEMA IF NOT EXISTS "iceberg-base"."agent_ops";

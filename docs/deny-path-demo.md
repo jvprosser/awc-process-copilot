@@ -120,8 +120,8 @@ WHERE claim_id = 404;
 -- expect DENIED
 
 SELECT run_id, event_type, next_step, agent_role, lane, terminal
-FROM "iceberg-base"."car_insurance_claims".agent_run_audit
-WHERE claim_id = '404' AND next_step = 'DenyUnlawfulOperation'
+FROM "iceberg-base"."agent_ops".agent_run_audit
+WHERE pack_id = 'claims' AND entry_id = '404' AND next_step = 'DenyUnlawfulOperation'
 ORDER BY event_ts DESC
 LIMIT 5;
 ```
@@ -149,8 +149,8 @@ WHERE claim_id = 404;
 -- still DENIED (one UPDATE only)
 
 SELECT run_id, event_type, next_step, agent_role
-FROM "iceberg-base"."car_insurance_claims".agent_run_audit
-WHERE claim_id = '404' AND next_step = 'DenyAudit'
+FROM "iceberg-base"."agent_ops".agent_run_audit
+WHERE pack_id = 'claims' AND entry_id = '404' AND next_step = 'DenyAudit'
 ORDER BY event_ts DESC
 LIMIT 5;
 ```

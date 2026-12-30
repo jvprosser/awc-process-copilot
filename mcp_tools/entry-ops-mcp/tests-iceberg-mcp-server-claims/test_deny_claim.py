@@ -51,7 +51,7 @@ def test_deny_claim_ok():
     assert payload["audit_table"] == "agent_run_audit"
     assert len(captured) == 2
     assert 'UPDATE "iceberg-base"."car_insurance_claims".claim' in captured[0]
-    assert 'INSERT INTO "iceberg-base"."car_insurance_claims".agent_run_audit' in captured[1]
+    assert 'INSERT INTO "iceberg-base"."agent_ops".agent_run_audit' in captured[1]
     assert "DenyUnlawfulOperation" in captured[1]
 
 

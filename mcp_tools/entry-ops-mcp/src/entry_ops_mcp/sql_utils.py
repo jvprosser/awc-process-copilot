@@ -25,6 +25,12 @@ def qualify(schema: str) -> str:
     return f'"{catalog}"."{schema}"'
 
 
+def get_agent_ops_schema() -> str:
+    """Shared operational schema. Hyphen-free; fail closed on invalid values."""
+    schema = (os.environ.get("AGENT_OPS_SCHEMA", "agent_ops").strip() or "agent_ops")
+    return validate_ident(schema, "schema")
+
+
 def sql_quote(value: Any) -> str:
     if value is None:
         return "NULL"

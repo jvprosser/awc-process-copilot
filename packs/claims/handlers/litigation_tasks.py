@@ -1,4 +1,4 @@
-"""Named write: insert one litigation_task row (no free SQL)."""
+"""Named write: record one litigation work item on agent_run_audit (no free SQL)."""
 
 from __future__ import annotations
 
@@ -7,10 +7,18 @@ import json
 import os
 from typing import Any
 
-from entry_ops_mcp.audit_writer import _parse_json_arg, validate_run_id
-from claim_sql import qualify, sql_quote, validate_ident
+from entry_ops_mcp.audit_writer import (
+    _parse_json_arg,
+    insert_audit_event_sql,
+    validate_run_id,
+)
+from claim_sql import validate_ident
 
 _TASK_TYPES = frozenset({"COMPLETE_FILE", "ESCALATE_DISCOVERY", "DRAFT_HOLD"})
+_TASK_TO_STEP = {
+    "COMPLETE_FILE": "CompleteLitigationFile",
+    "ESCALATE_DISCOVERY": "EscalateDiscovery",
+}
 
 
 def _default_database(database: str | None) -> str:
@@ -22,22 +30,8 @@ def _task_id(run_id: str, claim_id: str, task_type: str) -> int:
     return int(digest[:15], 16)
 
 
-def insert_litigation_task_sql(database: str, row: dict[str, Any]) -> str:
-    db = validate_ident(database, "database")
-    case_id = row.get("litigation_case_id")
-    case_sql = "NULL" if case_id in (None, "") else str(int(case_id))
-    due = row.get("due_date")
-    due_sql = "NULL" if due in (None, "") else f"CAST({sql_quote(str(due)[:10])} AS DATE)"
-    return (
-        f"INSERT INTO {qualify(db)}.litigation_task ("
-        "litigation_task_id, litigation_case_id, claim_id, task_type_code, "
-        "task_status_code, due_date, run_id, created_at"
-        ") VALUES ("
-        f"{int(row['litigation_task_id'])}, {case_sql}, {int(row['claim_id'])}, "
-        f"{sql_quote(row['task_type_code'])}, {sql_quote(row.get('task_status_code') or 'OPEN')}, "
-        f"{due_sql}, {sql_quote(row['run_id'])}, CURRENT_TIMESTAMP"
-        ")"
-    )
+def _optional(value: Any) -> Any:
+    return None if value in (None, "") else value
 
 
 def create_litigation_task(
@@ -66,27 +60,60 @@ def create_litigation_task(
             }
         )
 
-    row = {
-        "litigation_task_id": _task_id(rid, str(claim_id), task_type),
-        "litigation_case_id": body.get("litigation_case_id"),
-        "claim_id": int(claim_id),
-        "task_type_code": task_type,
-        "task_status_code": "OPEN",
-        "due_date": body.get("due_date"),
+    cid = int(claim_id)
+    litigation_task_id = _task_id(rid, str(claim_id), task_type)
+    if task_type == "DRAFT_HOLD":
+        step = str(body.get("next_step") or "").strip() or "DraftHold"
+    else:
+        step = _TASK_TO_STEP[task_type]
+
+    payload_json: dict[str, Any] = dict(body)
+    payload_json.update(
+        {
+            "work_item_kind": "litigation_task",
+            "litigation_task_id": litigation_task_id,
+            "litigation_case_id": _optional(body.get("litigation_case_id")),
+            "claim_id": cid,
+            "task_type_code": task_type,
+            "task_status_code": "OPEN",
+            "due_date": _optional(body.get("due_date")),
+            "run_id": rid,
+        }
+    )
+    audit_event = {
         "run_id": rid,
+        "claim_id": str(claim_id),
+        "event_type": step,
+        "next_step": step,
+        "agent_role": "LitigationAgent",
+        "lane": "LITIGATION",
+        "terminal": False,
+        "payload_json": payload_json,
     }
-    sql = insert_litigation_task_sql(db, row)
-    result = execute_dml(sql)
-    if isinstance(result, str) and result.startswith("Error:"):
-        return json.dumps({"error": result, "run_id": rid, "database": db})
+    audit_sql = insert_audit_event_sql("claims", audit_event)
+    audit_result = execute_dml(audit_sql)
+    if isinstance(audit_result, str) and audit_result.startswith("Error:"):
+        return json.dumps(
+            {
+                "ok": False,
+                "error": audit_result,
+                "run_id": rid,
+                "database": db,
+                "table": "agent_run_audit",
+                "audit_table": "agent_run_audit",
+                "litigation_task_id": litigation_task_id,
+                "audit_written": False,
+            }
+        )
     return json.dumps(
         {
             "ok": True,
             "run_id": rid,
             "database": db,
-            "table": "litigation_task",
-            "litigation_task_id": row["litigation_task_id"],
-            "claim_id": row["claim_id"],
+            "table": "agent_run_audit",
+            "audit_table": "agent_run_audit",
+            "litigation_task_id": litigation_task_id,
+            "claim_id": cid,
             "task_type_code": task_type,
             "task_status_code": "OPEN",
         }

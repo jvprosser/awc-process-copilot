@@ -1635,32 +1635,6 @@ TBLPROPERTIES (
 );
 
 
-CREATE TABLE IF NOT EXISTS car_insurance_claims.litigation_task (
-  litigation_task_id        BIGINT    COMMENT 'PK. Surrogate litigation task id.',
-  litigation_case_id        BIGINT    COMMENT 'FK -> litigation_case.litigation_case_id (nullable if suit row missing).',
-  claim_id                  BIGINT    COMMENT 'FK -> claim.claim_id.',
-  task_type_code            STRING    COMMENT 'COMPLETE_FILE | ESCALATE_DISCOVERY | DRAFT_HOLD.',
-  task_status_code          STRING    COMMENT 'OPEN | DONE | CANCELLED.',
-  due_date                  DATE      COMMENT 'Optional due date.',
-  run_id                    STRING    COMMENT 'Agent run that created the task.',
-  created_at                TIMESTAMP COMMENT 'Row creation timestamp.'
-)
-PARTITIONED BY SPEC (
-  task_status_code,
-  YEAR(created_at)
-)
-COMMENT 'Work item opened by LitigationAgent from playbook next_step (file completeness or discovery aging).'
-STORED BY ICEBERG
-TBLPROPERTIES (
-  'format-version' = '2',
-  'llm.domain' = 'personal_auto_pc_claims',
-  'llm.ontology_class' = 'LitigationTask',
-  'llm.primary_key' = 'litigation_task_id',
-  'llm.foreign_keys' = 'claim_id->claim.claim_id;litigation_case_id->litigation_case.litigation_case_id',
-  'llm.grain' = 'one work item on a litigated claim'
-);
-
-
 CREATE TABLE IF NOT EXISTS car_insurance_claims.claim_police_intake (
   claim_id                  BIGINT    COMMENT 'FK -> claim.claim_id.',
   incident_report_number    STRING    COMMENT 'Agency incident / exchange-slip number from the policyholder.',
@@ -1706,33 +1680,6 @@ TBLPROPERTIES (
   'llm.primary_key' = 'message_id',
   'llm.foreign_keys' = 'claim_id->claim.claim_id',
   'llm.grain' = 'one outbound SMS (or other channel) tied to a claim'
-);
-
-
-CREATE TABLE IF NOT EXISTS car_insurance_claims.pd_task (
-  pd_task_id                BIGINT    COMMENT 'PK. Surrogate PD work-item id.',
-  claim_id                  BIGINT    COMMENT 'FK -> claim.claim_id.',
-  loss_event_id             BIGINT    COMMENT 'Optional FK -> loss_event.loss_event_id.',
-  task_type_code            STRING    COMMENT 'COLLECT_INCIDENT_NUMBER | REQUEST_POLICE_REPORT | DETERMINE_FAULT | PD_REVIEW.',
-  task_status_code          STRING    COMMENT 'OPEN | DONE | CANCELLED.',
-  due_date                  DATE      COMMENT 'Optional due date.',
-  incident_report_number    STRING    COMMENT 'Agency incident number for REQUEST_POLICE_REPORT (from claim_police_intake).',
-  run_id                    STRING    COMMENT 'Agent run that created the task.',
-  created_at                TIMESTAMP COMMENT 'Row creation timestamp.'
-)
-COMMENT 'Work item opened by PdClaimsAgent from playbook next_step (collect incident number, police report request, fault, or PD review).'
-PARTITIONED BY SPEC (
-  task_status_code,
-  YEAR(created_at)
-)
-STORED BY ICEBERG
-TBLPROPERTIES (
-  'format-version' = '2',
-  'llm.domain' = 'personal_auto_pc_claims',
-  'llm.ontology_class' = 'PdTask',
-  'llm.primary_key' = 'pd_task_id',
-  'llm.foreign_keys' = 'claim_id->claim.claim_id;loss_event_id->loss_event.loss_event_id',
-  'llm.grain' = 'one work item on a property-damage claim'
 );
 
 

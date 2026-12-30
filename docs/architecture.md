@@ -61,7 +61,7 @@ The **catalog** is `packs/<pack_id>/catalog/catalog.yaml`. Each label has requir
 
 Claims labels (live lake): `get_claim_spine`, `get_claim_routing_signals`, `get_fnol_spine`, `get_fnol_routing_signals`, `list_adjuster_open_claims`, specialist views (`get_litigation_view`, `get_bi_view`, `get_subrogation_view`, `get_pd_view`, `get_deny_view`), `get_schema`, `promote_audit_run`, `create_litigation_task`, `create_pd_task`, `deny_claim`, and FNOL writes (`deny_fnol`, `close_fnol_incident_only`, `convert_fnol_to_claim`, `review_fnol`). Audit inserts are `record_audit_event`, not a catalog label, except the rollover fixture label kept for direct `execute()` tests.
 
-Audit lands in Iceberg (`agent_run_audit` / `agent_run_evidence`), partitioned by `run_id`. Writes are table-append through Trino; `promote_audit_run` is a no-op success (`mode=table_append`).
+Audit lands in `"iceberg-base"."agent_ops"` (`agent_run_audit` / `agent_run_evidence`), partitioned by `pack_id` and day. Rows carry `pack_id` and `entry_id`. Writes are table-append through Trino; `promote_audit_run` is a no-op success (`mode=table_append`).
 
 Think of the catalog as a **published data product API** over the same tables you would otherwise expose as views. The consumer is an agent, and the contract is the Git-reviewed `catalog.yaml`.
 
@@ -225,8 +225,8 @@ Atlas is complementary catalog glue. It is not a triple store and not a SPARQL e
 | Table-append / `mode=table_append` | Trino writes audit rows to main tables. No Iceberg branch. |
 | Hive WAP branches | Write-audit-publish on Iceberg branches. Later Hive fork; not this path. |
 | `write_audit_event` | Playbook write hint for an audit insert. The tool is `record_audit_event`. Rollovers still list the label as `fixture_write` so a direct `execute()` can return fixture mode. |
-| `create_litigation_task` | Catalog write: `INSERT` one `litigation_task` row from `run_id` + `event_json`. |
-| `create_pd_task` | Catalog write: `INSERT` one `pd_task` row (`COLLECT_INCIDENT_NUMBER` / `REQUEST_POLICE_REPORT` / `DETERMINE_FAULT` / `PD_REVIEW`) and one `agent_run_audit` receipt. `COLLECT_INCIDENT_NUMBER` inserts `claim_outbound_message` unless that purpose row already exists (`sms_already_sent`). |
+| `create_litigation_task` | Catalog write: `INSERT` one `agent_run_audit` receipt for a litigation work item (`COMPLETE_FILE` / `ESCALATE_DISCOVERY` / `DRAFT_HOLD`) from `run_id` + `event_json`. |
+| `create_pd_task` | Catalog write: `INSERT` one `agent_run_audit` receipt for a PD work item (`COLLECT_INCIDENT_NUMBER` / `REQUEST_POLICE_REPORT` / `DETERMINE_FAULT` / `PD_REVIEW`). `COLLECT_INCIDENT_NUMBER` inserts `claim_outbound_message` unless that purpose row already exists (`sms_already_sent`). |
 | `get_deny_view` | Catalog read: operator / policy / police business columns for deny and citation review (no PK/FK). |
 | `deny_claim` | Catalog write: `UPDATE claim` to `DENIED` (refuses CLOSED and already-DENIED) plus an `agent_run_audit` receipt. Not used on `DenyAudit`. |
 | `promote_audit_run` | No-op success on Trino (rows already on main). |

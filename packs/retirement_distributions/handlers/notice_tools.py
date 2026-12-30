@@ -173,7 +173,7 @@ def send_client_notice(
             "required_docs": required_docs,
         },
     }
-    audit_sql = insert_audit_event_sql(db, audit_event)
+    audit_sql = insert_audit_event_sql("retirement_distributions", audit_event)
     audit_result = dml(audit_sql)
     if isinstance(audit_result, str) and audit_result.startswith("Error:"):
         return json.dumps(

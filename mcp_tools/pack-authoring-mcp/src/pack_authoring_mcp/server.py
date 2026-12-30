@@ -83,6 +83,40 @@ def introspect_trino_schema(schema_name: str, table_name: str = "") -> dict[str,
     return introspect(schema_name, table_name)
 
 
+def list_precedent_candidates(
+    pack_id: str,
+    checkpoint_key: str = "",
+    min_citations: int = 3,
+) -> dict[str, Any]:
+    """Preview scrubbed checkpoint precedent candidates. Read-only."""
+    from pack_authoring_mcp.precedent_store import list_precedent_candidates as run
+
+    return run(pack_id, checkpoint_key, min_citations)
+
+
+def sync_precedent_candidates(
+    pack_id: str,
+    checkpoint_key: str = "",
+    min_citations: int = 3,
+) -> dict[str, Any]:
+    """Write CANDIDATE checkpoint_precedent rows. Requires approval."""
+    from pack_authoring_mcp.precedent_store import sync_precedent_candidates as run
+
+    return run(pack_id, checkpoint_key, min_citations)
+
+
+def review_precedent(
+    pack_id: str,
+    precedent_id: str,
+    decision: str,
+    summary_text: str = "",
+) -> dict[str, Any]:
+    """Approve, reject, or graduate one precedent. Requires approval."""
+    from pack_authoring_mcp.precedent_store import review_precedent as run
+
+    return run(pack_id, precedent_id, decision, summary_text)
+
+
 def preview_pack_read(
     pack_id: str,
     label: str,
@@ -279,11 +313,13 @@ def main() -> None:
         validate_pack_draft,
         simulate_pack_diff,
         export_pack_patch,
+        list_precedent_candidates,
     ):
         mcp.tool(annotations=read_only)(fn)
     for fn in (stage_pack_files, sync_ontology_in_workspace):
         mcp.tool(annotations=draft)(fn)
-    mcp.tool(annotations=destructive)(create_pack_pull_request)
+    for fn in (create_pack_pull_request, sync_precedent_candidates, review_precedent):
+        mcp.tool(annotations=destructive)(fn)
     mcp.run(transport=os.getenv("MCP_TRANSPORT", "stdio"))
 
 

@@ -1,59 +1,34 @@
 """Compile scrubbed checkpoint rationales into reviewed precedent files.
 
-Reads JSONL. Does not open Trino. Writes under packs/<pack_id>/precedents/.
+`--input-file` reads JSONL and writes under packs/<pack_id>/precedents/.
+`--from-trino` reads live checkpoint rows and can write CANDIDATE rows.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import re
+import sys
 from collections import defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-GRADUATION_MIN = 5
+_CORE_SRC = Path(__file__).resolve().parents[1] / "packages" / "entry-ops-core" / "src"
+if str(_CORE_SRC) not in sys.path:
+    sys.path.insert(0, str(_CORE_SRC))
 
-_EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-_PHONE = re.compile(
-    r"(?<!\w)(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]\d{3}[-.\s]\d{4}\b"
+from entry_ops_core.precedent_compile import (  # noqa: E402
+    GRADUATION_MIN,
+    cluster_key,
+    compile_trino_candidates,
+    pair_checkpoint_rows,
+    precedent_id,
+    role_bucket,
+    scrub_text,
+    write_candidates,
+    _latest_by_entry,
+    _stamp,
 )
-_SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
-_VIN = re.compile(r"\b[A-HJ-NPR-Z0-9]{17}\b")
-_POLICY = re.compile(r"\b(?:POL|CLM|FNOL|SUB)-?[A-Z0-9-]+\b")
-_CLAIM_NUM = re.compile(r"\bclaim\s+#?\d+\b", re.IGNORECASE)
-_TITLE_NAME = re.compile(r"\b(?:Mr|Ms|Mrs|Dr)\.?\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\b")
-_ROLE_NAME = re.compile(
-    r"\b(?:claimant|insured)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\b",
-    re.IGNORECASE,
-)
-
-
-def role_bucket(pack_id: str) -> str:
-    pack = str(pack_id or "").strip().lower()
-    if pack in {"claims", "fnol"}:
-        return "adjuster"
-    if pack == "underwriting":
-        return "underwriter"
-    return "specialist"
-
-
-def scrub_text(text: str) -> str:
-    """Replace PII with stable tokens so repeated rationales cluster."""
-    out = text or ""
-    out = _EMAIL.sub("[email]", out)
-    out = _PHONE.sub("[phone]", out)
-    out = _SSN.sub("[ssn]", out)
-    out = _VIN.sub("[vin]", out)
-    out = _POLICY.sub("[id]", out)
-    out = _CLAIM_NUM.sub("claim [id]", out)
-    out = _TITLE_NAME.sub("[name]", out)
-    out = _ROLE_NAME.sub(lambda match: match.group(0).split()[0].lower() + " [name]", out)
-    return re.sub(r"\s+", " ", out).strip()
-
-
-def cluster_key(text: str) -> str:
-    return scrub_text(text).casefold()
 
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -198,16 +173,118 @@ def _manifest(pack_id: str, checkpoint_key: str, bullets: list[dict[str, Any]]) 
     }
 
 
+def _bootstrap_trino() -> None:
+    root = Path(__file__).resolve().parents[1]
+    path = root / "mcp_tools" / "entry-ops-mcp" / "src"
+    text = str(path)
+    if text not in sys.path:
+        sys.path.insert(0, text)
+
+
+def compile_from_trino(
+    pack_id: str,
+    *,
+    min_citations: int = 3,
+    write: bool = False,
+    dry_run: bool = False,
+    query_rows: Callable[[str], list[dict[str, Any]]] | None = None,
+    execute_dml: Callable[[str], str] | None = None,
+) -> list[dict[str, Any]]:
+    _bootstrap_trino()
+    from entry_ops_core.checkpoints import get_allowed_reason_codes, get_checkpoint_override_parents
+    from entry_ops_core.entry import resolve_pack
+    from entry_ops_core.named_catalog import load_catalog
+    from entry_ops_mcp.sql_utils import get_agent_ops_schema, qualify, sql_quote
+
+    pack = str(pack_id or "").strip()
+    if not pack:
+        raise ValueError("pack_id is required")
+    catalog = load_catalog(resolve_pack(pack) / "catalog" / "catalog.yaml")
+    if str(catalog.get("package") or "") == "fixtures":
+        raise ValueError(f"pack {pack} is a fixture pack")
+    schema = get_agent_ops_schema()
+    labels = get_allowed_reason_codes(pack)
+    parents = get_checkpoint_override_parents(pack)
+    keys = sorted(set(labels) | set(parents) | set(parents.values()))
+    if not keys:
+        return []
+    quoted = ", ".join(sql_quote(item) for item in keys)
+    lookup = query_rows
+    if lookup is None:
+        from entry_ops_mcp.trino_db import query_rows as lookup
+    rows = lookup(
+        "SELECT checkpoint_id, entry_id, checkpoint_key, response_value, "
+        "response_notes, reason_code, created_at "
+        f"FROM {qualify(schema)}.entry_checkpoint_response "
+        f"WHERE pack_id = {sql_quote(pack)} "
+        f"AND checkpoint_key IN ({quoted})"
+    )
+    candidates = compile_trino_candidates(
+        pack,
+        rows,
+        min_citations=min_citations,
+        labels=labels,
+        parents=parents,
+    )
+    if not write or dry_run:
+        return candidates
+    existing: list[dict[str, Any]] = []
+    for key in sorted({item["checkpoint_key"] for item in candidates} or set(labels)):
+        try:
+            existing.extend(
+                lookup(
+                    "SELECT precedent_id, status, summary_text, reviewed_by, reviewed_at "
+                    f"FROM {qualify(schema)}.checkpoint_precedent "
+                    f"WHERE pack_id = {sql_quote(pack)} "
+                    f"AND checkpoint_key = {sql_quote(key)}"
+                )
+            )
+        except Exception as exc:
+            text = str(exc).upper()
+            if "TABLE_NOT_FOUND" in text or "DOES NOT EXIST" in text:
+                existing = []
+                break
+            raise
+    dml = execute_dml
+    if dml is None:
+        from entry_ops_mcp.trino_db import execute_dml as dml
+    write_candidates(
+        candidates,
+        existing,
+        schema=schema,
+        execute_dml=dml,
+        sql_quote=sql_quote,
+        qualify=qualify,
+    )
+    return candidates
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compile checkpoint precedent files.")
-    parser.add_argument("--input-file", required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--input-file")
+    source.add_argument("--from-trino", action="store_true")
+    parser.add_argument("--pack-id")
+    parser.add_argument("--write-candidates", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--min-citations", type=int, default=3)
     parser.add_argument("--packs-dir", default="packs")
     args = parser.parse_args()
-    rows = load_jsonl(Path(args.input_file))
-    written = compile_records(rows, Path(args.packs_dir), min_citations=args.min_citations)
-    for path in written:
-        print(path)
+    if args.input_file:
+        rows = load_jsonl(Path(args.input_file))
+        written = compile_records(rows, Path(args.packs_dir), min_citations=args.min_citations)
+        for path in written:
+            print(path)
+        return
+    if not str(args.pack_id or "").strip():
+        raise SystemExit("--pack-id is required with --from-trino")
+    candidates = compile_from_trino(
+        args.pack_id,
+        min_citations=args.min_citations,
+        write=args.write_candidates,
+        dry_run=args.dry_run,
+    )
+    print(json.dumps(candidates, indent=2))
 
 
 if __name__ == "__main__":

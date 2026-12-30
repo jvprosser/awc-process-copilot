@@ -90,7 +90,7 @@ Use F5 (estimated 1500 vs collision deductible **1000**), not F2 injury — a `c
 
 ```sql
 -- children of a prior 80088 convert
-DELETE FROM "iceberg-base"."car_insurance_claims".pd_task WHERE claim_id = 80088;
+DELETE FROM "iceberg-base"."agent_ops".agent_run_audit WHERE pack_id = 'fnol' AND entry_id = '80088';
 DELETE FROM "iceberg-base"."car_insurance_claims".claim_outbound_message WHERE claim_id = 80088;
 DELETE FROM "iceberg-base"."car_insurance_claims".claim_police_intake WHERE claim_id = 80088;
 DELETE FROM "iceberg-base"."car_insurance_claims".police_report WHERE claim_id = 80088;

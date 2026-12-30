@@ -132,3 +132,59 @@ def test_operational_bundles_allow_every_entry_ops_tool():
             for name in server.get("tools", [])
         }
         assert listed == {rule["tool"] for rule in entry_ops}
+        assert all(str(rule.get("tool", "")).startswith("entry-ops-mcp__") for rule in permissions)
+
+
+CANVAS_BUNDLES = ("claims-copilot", "underwriting-copilot", "finserv-copilot")
+CANVAS_GUARD = (
+    "Never call `present_files` (including empty `paths: []`) and never write to "
+    "`/artifacts/outputs/` or `/scratchpad/drafts/`"
+)
+
+
+def test_canvas_preview_mode_is_declared_and_forwarded():
+    for bundle in CANVAS_BUNDLES:
+        config = json.loads(
+            (ROOT / "agent_bundles" / bundle / "config.json").read_text(encoding="utf-8")
+        )
+        mcp = json.loads(
+            (ROOT / "agent_bundles" / bundle / "mcp.json").read_text(encoding="utf-8")
+        )
+        declared = config["user_config"]["canvas_preview_mode"]
+        assert declared == {"type": "string", "sensitive": False}
+        forwarded = mcp["mcpServers"]["entry-ops-mcp"]["user_config"]["canvas_preview_mode"]
+        assert forwarded == "${user_config.canvas_preview_mode}"
+
+
+def test_cdf_stub_mode_is_declared_and_forwarded():
+    for bundle in BUNDLES:
+        config = json.loads(
+            (ROOT / "agent_bundles" / bundle / "config.json").read_text(encoding="utf-8")
+        )
+        mcp = json.loads(
+            (ROOT / "agent_bundles" / bundle / "mcp.json").read_text(encoding="utf-8")
+        )
+        declared = config["user_config"]["cdf_stub_mode"]
+        assert declared == {"type": "string", "sensitive": False}
+        forwarded = mcp["mcpServers"]["entry-ops-mcp"]["user_config"]["cdf_stub_mode"]
+        assert forwarded == "${user_config.cdf_stub_mode}"
+
+
+def test_operational_agents_document_canvas_preview_gating():
+    for bundle in CANVAS_BUNDLES:
+        text = (ROOT / "agent_bundles" / bundle / "AGENTS.md").read_text(encoding="utf-8")
+        assert "canvas_preview_mode" in text
+        assert "/scratchpad/drafts/" in text
+        assert "present_files" in text
+        for mode in ("on_request", "every_revision", "off"):
+            assert mode in text
+
+
+def test_operational_subagents_forbid_present_files():
+    for bundle in CANVAS_BUNDLES:
+        agents = sorted((ROOT / "agent_bundles" / bundle / "agents").glob("*.md"))
+        assert agents
+        for path in agents:
+            text = path.read_text(encoding="utf-8")
+            assert CANVAS_GUARD in text
+            assert "present_files" in text

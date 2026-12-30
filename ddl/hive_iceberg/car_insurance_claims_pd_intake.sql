@@ -35,12 +35,5 @@ PARTITIONED BY SPEC (
 STORED BY ICEBERG
 TBLPROPERTIES ('format-version' = '2');
 
--- Existing pd_task tables: add the incident-number column (no-op if already present).
-ALTER TABLE car_insurance_claims.pd_task
-ADD COLUMNS (
-  incident_report_number STRING COMMENT 'Agency incident number for REQUEST_POLICE_REPORT.'
-);
-
 INVALIDATE METADATA car_insurance_claims.claim_police_intake;
 INVALIDATE METADATA car_insurance_claims.claim_outbound_message;
-INVALIDATE METADATA car_insurance_claims.pd_task;

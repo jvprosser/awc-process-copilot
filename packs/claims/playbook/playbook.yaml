@@ -576,3 +576,23 @@ default_action:
   tools:
   - write_audit_event
   terminal: true
+
+checkpoint_override_parents:
+  subro_override_reason: subro_waiver_approved
+
+checkpoint_reason_codes:
+  subro_waiver_approved:
+    PURSUE:
+      REPEAT_ADVERSE_CARRIER: "Repeat adverse carrier (batch recovery potential)"
+      CLEAR_LIABILITY: "Clear liability / strong police or witness evidence"
+      POLICY_PRECEDENT: "Policy or portfolio precedent"
+      BATCH_RECOVERY: "Bundle with open demands against same carrier"
+      OTHER: "Other pursuit rationale (see notes)"
+    WAIVE:
+      UNECONOMICAL_RECOVERY: "Uneconomical recovery vs. handling/arbitration cost"
+      UNCOLLECTIBLE_PARTY: "Uninsured or uncollectible adverse party"
+      DISPUTED_LIABILITY: "Weak or disputed liability"
+      CONTRACTUAL_WAIVER: "Contractual waiver of subrogation"
+      STATUTORY_OR_SOL_BAR: "Statutory, made-whole, or SOL bar"
+      SAME_CARRIER_ANTI_SUBRO: "Same-carrier / anti-subrogation rule"
+      OTHER: "Other waiver rationale (see notes)"

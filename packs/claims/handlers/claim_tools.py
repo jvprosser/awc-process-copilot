@@ -181,7 +181,7 @@ def get_claim_routing_signals(
         operators = qr(claim_sql.claim_insured_operators_sql(cid, db))
         payments = qr(claim_sql.claim_payment_ids_sql(cid, db))
         recoveries = qr(claim_sql.claim_recovery_ids_sql(cid, db))
-        checkpoint_rows = qr(latest_checkpoint_sql(db, cid))
+        checkpoint_rows = qr(latest_checkpoint_sql("claims", cid))
         checkpoints = checkpoints_from_rows(checkpoint_rows)
         latest_notes = checkpoint_notes_from_rows(checkpoint_rows)
         amounts = subrogation_amounts_sql(db, int(cid))

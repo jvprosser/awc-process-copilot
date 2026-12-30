@@ -12,7 +12,8 @@ def test_begin_agent_audit_run_table_append():
     payload = json.loads(raw)
     assert payload["run_id"] == "run_demo_1"
     assert payload["mode"] == "table_append"
-    assert payload["database"] == "retirement_distributions"
+    assert payload["database"] == "agent_ops"
+    assert payload["pack_id"] == "retirement_distributions"
 
 
 def test_begin_rejects_bad_run_id():
@@ -32,7 +33,8 @@ def test_insert_audit_event_sql_targets_main_table():
             "terminal": False,
         },
     )
-    assert 'INSERT INTO "iceberg-base"."retirement_distributions".agent_run_audit' in statement
+    assert 'INSERT INTO "iceberg-base"."agent_ops".agent_run_audit' in statement
+    assert "'retirement_distributions'" in statement
     assert "branch_" not in statement
     assert "'r1'" in statement
 

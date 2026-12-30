@@ -12,13 +12,19 @@
       "args": ["run", "--directory", ".", "python", "-m", "pack_authoring_mcp.server"],
       "env": {
         "TRINO_HOST": "${user_config.trino_host}",
+        "TRINO_PORT": "${user_config.trino_port}",
+        "TRINO_HTTP_SCHEME": "${user_config.trino_http_scheme}",
+        "TRINO_USER": "${user_config.trino_user}",
         "TRINO_CATALOG": "${user_config.trino_catalog}",
         "TRINO_JWT_AUDIENCE": "${user_config.trino_jwt_audience}",
         "KNOX_JWT": "${user_config.knox_jwt}",
+        "TRINO_JWT": "${user_config.knox_jwt}",
         "TRINO_STUB_MODE": "${user_config.trino_stub_mode}",
+        "AGENT_OPS_SCHEMA": "${user_config.agent_ops_schema}",
         "GIT_API_HOST": "${user_config.git_api_host}",
         "GIT_REPO": "${user_config.git_repo}",
-        "GIT_TOKEN": "${user_config.git_token}"
+        "GIT_TOKEN": "${user_config.git_token}",
+        "OPENSSL_CONF": "${__dirname}/openssl.cnf"
       }
     }
   },
@@ -33,14 +39,21 @@
     {"name": "validate_pack_draft", "description": "Run the pack rule matrix."},
     {"name": "simulate_pack_diff", "description": "Compare baseline and draft routes without raw rows."},
     {"name": "export_pack_patch", "description": "Return a unified diff and regression cases."},
-    {"name": "create_pack_pull_request", "description": "Open a pull request after the draft validates. Requires approval."}
+    {"name": "create_pack_pull_request", "description": "Open a pull request after the draft validates. Requires approval."},
+    {"name": "list_precedent_candidates", "description": "Preview scrubbed checkpoint precedent candidates. Read-only."},
+    {"name": "sync_precedent_candidates", "description": "Write CANDIDATE checkpoint_precedent rows. Requires approval."},
+    {"name": "review_precedent", "description": "Approve, reject, or graduate one precedent. Requires approval."}
   ],
   "user_config": {
     "trino_host": {"type": "string", "title": "Trino host", "description": "Trino coordinator host. Leave blank for offline authoring.", "required": false},
+    "trino_port": {"type": "string", "title": "Trino port", "description": "Trino coordinator port. Leave blank to use 443.", "required": false, "default": "443"},
+    "trino_http_scheme": {"type": "string", "title": "Trino HTTP scheme", "description": "http or https. Leave blank to use https.", "required": false, "default": "https"},
+    "trino_user": {"type": "string", "title": "Trino user", "description": "Session user. Overrides the Knox token principal. Leave blank to use the token.", "required": false},
     "trino_catalog": {"type": "string", "title": "Trino catalog", "description": "Iceberg catalog name.", "required": false, "default": "iceberg-base"},
     "trino_jwt_audience": {"type": "string", "title": "Trino JWT audience", "description": "Optional JWT audience.", "required": false},
     "knox_jwt": {"type": "string", "title": "Knox JWT", "description": "Knox JWT for a live read-only Trino call.", "sensitive": true, "required": false},
     "trino_stub_mode": {"type": "string", "title": "Trino stub mode", "description": "Set to 1 to stay on fixtures.", "required": false, "default": "0"},
+    "agent_ops_schema": {"type": "string", "title": "Agent ops schema", "description": "Trino schema for shared agent operational tables. Leave blank to use agent_ops.", "required": false, "default": "agent_ops"},
     "git_api_host": {"type": "string", "title": "Git API host", "description": "GitHub or GitLab API host.", "required": false},
     "git_repo": {"type": "string", "title": "Git repo", "description": "owner/name for pull requests.", "required": false},
     "git_token": {"type": "string", "title": "Git token", "description": "Token used only to open a pull request.", "sensitive": true, "required": false}

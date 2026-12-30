@@ -207,7 +207,7 @@ def _audit_and_write(
             **payload_extra,
         },
     }
-    audit_sql = insert_audit_event_sql(db, audit_event)
+    audit_sql = insert_audit_event_sql("underwriting", audit_event)
     audit_result = dml(audit_sql)
     if isinstance(audit_result, str) and audit_result.startswith("Error:"):
         return _error(audit_result, run_id=rid, database=db, table=table)

@@ -1,4 +1,4 @@
-"""Named write: insert one pd_task row (no free SQL)."""
+"""Named write: record one PD work item on agent_run_audit (no free SQL)."""
 
 from __future__ import annotations
 
@@ -48,6 +48,10 @@ def _message_id(run_id: str, claim_id: str, purpose: str) -> int:
     return int(digest[:15], 16)
 
 
+def _optional(value: Any) -> Any:
+    return None if value in (None, "") else value
+
+
 def insured_phone_sql(database: str, claim_id: int) -> str:
     db = validate_ident(database, "database")
     return f"""
@@ -84,26 +88,6 @@ WHERE claim_id = {int(claim_id)}
 ORDER BY created_at DESC
 LIMIT 1
 """.strip()
-
-
-def insert_pd_task_sql(database: str, row: dict[str, Any]) -> str:
-    db = validate_ident(database, "database")
-    loss_id = row.get("loss_event_id")
-    loss_sql = "NULL" if loss_id in (None, "") else str(int(loss_id))
-    due = row.get("due_date")
-    due_sql = "NULL" if due in (None, "") else f"CAST({sql_quote(str(due)[:10])} AS DATE)"
-    incident = row.get("incident_report_number")
-    incident_sql = "NULL" if incident in (None, "") else sql_quote(str(incident).strip())
-    return (
-        f"INSERT INTO {qualify(db)}.pd_task ("
-        "pd_task_id, claim_id, loss_event_id, task_type_code, "
-        "task_status_code, due_date, incident_report_number, run_id, created_at"
-        ") VALUES ("
-        f"{int(row['pd_task_id'])}, {int(row['claim_id'])}, {loss_sql}, "
-        f"{sql_quote(row['task_type_code'])}, {sql_quote(row.get('task_status_code') or 'OPEN')}, "
-        f"{due_sql}, {incident_sql}, {sql_quote(row['run_id'])}, CURRENT_TIMESTAMP"
-        ")"
-    )
 
 
 def insert_outbound_message_sql(database: str, row: dict[str, Any]) -> str:
@@ -206,7 +190,12 @@ def create_pd_task(
     letter_subject = None
     letter_body = None
     letter_content = None
-    letter_path = None
+    letter_written = False
+    letter_error = None
+    document_id = None
+    content_uri = None
+    object_version_id = None
+    sha256 = None
 
     if task_type == "COLLECT_INCIDENT_NUMBER":
         try:
@@ -229,21 +218,8 @@ def create_pd_task(
             except (OSError, ValueError) as exc:
                 return json.dumps({"error": str(exc), "run_id": rid, "database": db})
 
-    row = {
-        "pd_task_id": _task_id(rid, str(claim_id), task_type),
-        "claim_id": cid,
-        "loss_event_id": body.get("loss_event_id"),
-        "task_type_code": task_type,
-        "task_status_code": "OPEN",
-        "due_date": body.get("due_date"),
-        "incident_report_number": incident,
-        "run_id": rid,
-    }
+    pd_task_id = _task_id(rid, str(claim_id), task_type)
     dml = _need_dml(execute_dml)
-    sql = insert_pd_task_sql(db, row)
-    result = dml(sql)
-    if isinstance(result, str) and result.startswith("Error:"):
-        return json.dumps({"error": result, "run_id": rid, "database": db})
 
     if task_type == "COLLECT_INCIDENT_NUMBER":
         qr = _need_query(query_rows)
@@ -280,20 +256,22 @@ def create_pd_task(
                         "error": sms_result,
                         "run_id": rid,
                         "database": db,
-                        "table": "pd_task",
-                        "pd_task_id": row["pd_task_id"],
+                        "table": "agent_run_audit",
+                        "pd_task_id": pd_task_id,
                         "sms_written": False,
                     }
                 )
             sms_written = True
 
     if letter_content:
-        from entry_ops_core.entry import save_entry_artifact
+        from entry_ops_mcp.document_store import save_entry_document
 
         try:
-            saved = save_entry_artifact(
+            saved = save_entry_document(
                 "claims",
+                "claim",
                 cid,
+                rid,
                 "letter",
                 letter_content,
                 playbook_required=True,
@@ -303,32 +281,63 @@ def create_pd_task(
                 {
                     "ok": False,
                     "error": str(exc),
+                    "letter_error": str(exc),
                     "run_id": rid,
                     "database": db,
-                    "table": "pd_task",
-                    "pd_task_id": row["pd_task_id"],
+                    "table": "agent_run_audit",
+                    "pd_task_id": pd_task_id,
                     "letter_written": False,
                 }
             )
-        letter_path = saved["file_path"]
+        letter_written = bool(saved.get("ok"))
+        if not letter_written:
+            letter_error = str(saved.get("error") or "letter save failed")
+            return json.dumps(
+                {
+                    "ok": False,
+                    "error": letter_error,
+                    "letter_error": letter_error,
+                    "run_id": rid,
+                    "database": db,
+                    "table": "agent_run_audit",
+                    "pd_task_id": pd_task_id,
+                    "letter_written": False,
+                }
+            )
+        document_id = saved.get("document_id")
+        content_uri = saved.get("content_uri")
+        object_version_id = saved.get("object_version_id")
+        sha256 = saved.get("sha256")
 
     step = _TASK_TO_STEP[task_type]
-    payload_json: dict[str, Any] = {
-        "pd_task_id": row["pd_task_id"],
-        "task_type_code": task_type,
-        "task_status_code": "OPEN",
-    }
-    if incident:
-        payload_json["incident_report_number"] = incident
+    payload_json: dict[str, Any] = dict(body)
+    payload_json.update(
+        {
+            "work_item_kind": "pd_task",
+            "pd_task_id": pd_task_id,
+            "claim_id": cid,
+            "task_type_code": task_type,
+            "task_status_code": "OPEN",
+            "incident_report_number": incident,
+            "run_id": rid,
+            "loss_event_id": _optional(body.get("loss_event_id")),
+            "due_date": _optional(body.get("due_date")),
+        }
+    )
     if task_type == "COLLECT_INCIDENT_NUMBER":
         payload_json["channel_code"] = "SMS"
         payload_json["to_phone"] = to_phone
         payload_json["sms_written"] = sms_written
         payload_json["sms_already_sent"] = sms_already_sent
     if task_type == "REQUEST_POLICE_REPORT":
-        payload_json["letter_written"] = letter_path is not None
+        payload_json["letter_written"] = letter_written
         if letter_subject:
             payload_json["letter_subject"] = letter_subject
+        if letter_written:
+            payload_json["document_id"] = document_id
+            payload_json["content_uri"] = content_uri
+            payload_json["object_version_id"] = object_version_id
+            payload_json["sha256"] = sha256
     audit_event = {
         "run_id": rid,
         "claim_id": str(claim_id),
@@ -339,7 +348,7 @@ def create_pd_task(
         "terminal": False,
         "payload_json": payload_json,
     }
-    audit_sql = insert_audit_event_sql(db, audit_event)
+    audit_sql = insert_audit_event_sql("claims", audit_event)
     audit_result = dml(audit_sql)
     if isinstance(audit_result, str) and audit_result.startswith("Error:"):
         return json.dumps(
@@ -348,8 +357,9 @@ def create_pd_task(
                 "error": audit_result,
                 "run_id": rid,
                 "database": db,
-                "table": "pd_task",
-                "pd_task_id": row["pd_task_id"],
+                "table": "agent_run_audit",
+                "audit_table": "agent_run_audit",
+                "pd_task_id": pd_task_id,
                 "audit_written": False,
             }
         )
@@ -357,10 +367,10 @@ def create_pd_task(
         "ok": True,
         "run_id": rid,
         "database": db,
-        "table": "pd_task",
+        "table": "agent_run_audit",
         "audit_table": "agent_run_audit",
-        "pd_task_id": row["pd_task_id"],
-        "claim_id": row["claim_id"],
+        "pd_task_id": pd_task_id,
+        "claim_id": cid,
         "task_type_code": task_type,
         "task_status_code": "OPEN",
         "next_step": step,
@@ -375,10 +385,15 @@ def create_pd_task(
         out["sms_written"] = sms_written
         out["sms_already_sent"] = sms_already_sent
     if task_type == "REQUEST_POLICE_REPORT":
-        out["letter_written"] = letter_path is not None
+        out["letter_written"] = letter_written
         if letter_subject:
             out["letter_subject"] = letter_subject
             out["letter_body"] = letter_body
-            out["letter_path"] = letter_path
+        if letter_written:
+            out["document_id"] = document_id
+            out["content_uri"] = content_uri
+            out["object_version_id"] = object_version_id
+            out["sha256"] = sha256
+        if letter_error:
+            out["letter_error"] = letter_error
     return json.dumps(out)
-

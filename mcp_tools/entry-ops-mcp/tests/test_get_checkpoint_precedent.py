@@ -80,9 +80,11 @@ def test_claims_precedent_resolves_the_pack(monkeypatch):
         calls.append(pack_id)
         return real(pack_id)
 
+    monkeypatch.setenv("TRINO_STUB_MODE", "1")
     monkeypatch.setattr("entry_ops_mcp.precedent.resolve_pack", spy)
     result = get_checkpoint_precedent("claims", "subro_waiver_approved")
-    assert calls == ["claims"]
+    assert calls
+    assert set(calls) == {"claims"}
     assert result["ok"] is True
     assert result["found"] is True
     assert result["pack_id"] == "claims"
@@ -106,14 +108,14 @@ def test_missing_file_is_not_found(monkeypatch, tmp_path):
         encoding="utf-8",
     )
     monkeypatch.setenv("ENTRY_PACKS_ROOT", str(tmp_path))
+    monkeypatch.setenv("TRINO_STUB_MODE", "1")
     result = get_checkpoint_precedent("demo", "demo_gate")
-    assert result == {
-        "ok": True,
-        "found": False,
-        "pack_id": "demo",
-        "checkpoint_key": "demo_gate",
-        "precedent_markdown": "",
-    }
+    assert result["ok"] is True
+    assert result["found"] is False
+    assert result["pack_id"] == "demo"
+    assert result["checkpoint_key"] == "demo_gate"
+    assert result["precedent_markdown"] == ""
+    assert result["source"] == "file"
 
 
 def test_rejects_path_escape_and_unknown_keys():

@@ -32,28 +32,7 @@ Skip if already done this session. These checks are for the operator, not the ha
 3. Operator check, from a specialist that has `run_named_query`: `op` `list`, `pack_id` `claims`. The list must include `get_pd_view` and `create_pd_task`.
 4. `packs/claims/playbook/playbook.yaml` has **R2.0** `CollectIncidentReportNumber` then **R2.0b** `WaitForIncidentNumber` before R2.1.
 5. The PD sub-agent is `agent_bundles/claims-copilot/agents/pd-claims-agent.md`. It may call `run_named_query`, `run_named_write`, and `save_entry_artifact`. The collect SMS is saved when `sms_written` is true. The police-report letter is written on `RequestPoliceReport` from the incident number.
-6. In Trino, create intake / SMS tables and add `pd_task.incident_report_number` if they do not exist. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_iceberg.sql`](../ddl/trino_iceberg/car_insurance_claims_iceberg.sql). Already-loaded lake: run [`ddl/trino_iceberg/car_insurance_claims_pd_intake.sql`](../ddl/trino_iceberg/car_insurance_claims_pd_intake.sql). If `pd_task` itself is missing, use this shape (then re-run the additive file for the extra column):
-
-```sql
-CREATE TABLE IF NOT EXISTS "iceberg-base"."car_insurance_claims".pd_task (
-  pd_task_id        BIGINT    COMMENT 'PK.',
-  claim_id          BIGINT    COMMENT 'FK -> claim.claim_id.',
-  loss_event_id     BIGINT    COMMENT 'Optional FK -> loss_event.',
-  task_type_code    VARCHAR    COMMENT 'COLLECT_INCIDENT_NUMBER | REQUEST_POLICE_REPORT | DETERMINE_FAULT | PD_REVIEW.',
-  task_status_code  VARCHAR    COMMENT 'OPEN | DONE | CANCELLED.',
-  due_date          DATE      COMMENT 'Optional due date.',
-  incident_report_number VARCHAR COMMENT 'Agency incident number for REQUEST_POLICE_REPORT.',
-  run_id            VARCHAR    COMMENT 'Agent run that created the task.',
-  created_at        TIMESTAMP(6) COMMENT 'Row creation timestamp.'
-)
-COMMENT 'PD work item from playbook next_step.'
-WITH (
-  format = 'PARQUET',
-  format_version = 2,
-  partitioning = ARRAY['task_status_code', 'year(created_at)']
-);
-
-```
+6. In Trino, create intake / SMS tables if they do not exist. Fresh full seed: [`ddl/trino_iceberg/car_insurance_claims_iceberg.sql`](../ddl/trino_iceberg/car_insurance_claims_iceberg.sql). Already-loaded lake: run [`ddl/trino_iceberg/car_insurance_claims_pd_intake.sql`](../ddl/trino_iceberg/car_insurance_claims_pd_intake.sql). PD work items land on `agent_run_audit`.
 
 ---
 
@@ -62,8 +41,9 @@ WITH (
 Run in Trino. This is the start of every full PD demo.
 
 ```sql
-DELETE FROM "iceberg-base"."car_insurance_claims".pd_task
-WHERE claim_id = 401;
+DELETE FROM "iceberg-base"."agent_ops".agent_run_audit
+WHERE pack_id = 'claims' AND entry_id = '401'
+  AND json_extract_scalar(json_parse(payload_json), '$.work_item_kind') = 'pd_task';
 
 DELETE FROM "iceberg-base"."car_insurance_claims".claim_outbound_message
 WHERE claim_id = 401;
@@ -82,10 +62,12 @@ SELECT COUNT(*) FROM "iceberg-base"."car_insurance_claims".police_report WHERE c
 SELECT COUNT(*) FROM "iceberg-base"."car_insurance_claims".claim_police_intake WHERE claim_id = 401;
 SELECT COUNT(*) FROM "iceberg-base"."car_insurance_claims".claim_outbound_message WHERE claim_id = 401;
 SELECT COUNT(*) FROM "iceberg-base"."car_insurance_claims".fault_determination WHERE claim_id = 401;
-SELECT COUNT(*) FROM "iceberg-base"."car_insurance_claims".pd_task WHERE claim_id = 401;
+SELECT COUNT(*) FROM "iceberg-base"."agent_ops".agent_run_audit
+WHERE pack_id = 'claims' AND entry_id = '401'
+  AND json_extract_scalar(json_parse(payload_json), '$.work_item_kind') = 'pd_task';
 ```
 
-If `DELETE` is rejected, use `TRUNCATE TABLE` only on `pd_task`. Do **not** truncate `police_report` / `fault_determination` (that also wipes 403 / 402).
+If `DELETE` is rejected, do **not** truncate `police_report` / `fault_determination` (that also wipes 403 / 402).
 
 ---
 
@@ -107,9 +89,17 @@ ORDER BY created_at DESC
 LIMIT 1;
 -- expect +1-555-0101, COLLECT_INCIDENT_REPORT_NUMBER
 
-SELECT pd_task_id, task_type_code, run_id, task_status_code
-FROM "iceberg-base"."car_insurance_claims".pd_task
-WHERE claim_id = 401 AND task_type_code = 'COLLECT_INCIDENT_NUMBER';
+SELECT
+  run_id,
+  next_step,
+  json_extract_scalar(json_parse(payload_json), '$.task_type_code') AS task_type_code,
+  json_extract_scalar(json_parse(payload_json), '$.task_status_code') AS task_status_code,
+  json_extract_scalar(json_parse(payload_json), '$.pd_task_id') AS pd_task_id,
+  event_ts
+FROM "iceberg-base"."agent_ops".agent_run_audit
+WHERE pack_id = 'claims' AND entry_id = '401'
+  AND json_extract_scalar(json_parse(payload_json), '$.work_item_kind') = 'pd_task'
+  AND json_extract_scalar(json_parse(payload_json), '$.task_type_code') = 'COLLECT_INCIDENT_NUMBER';
 ```
 
 The agent does **not** insert `claim_police_intake`. The policyholder (you, in Trino) does that next.
@@ -167,14 +157,22 @@ Please process claim 401.
 **Pass:** `next_step=RequestPoliceReport`, probe **R2.1**, view `incident_report_number=SPD-25-11887`, `police_reports` empty, task `REQUEST_POLICE_REPORT` with **`incident_report_number=SPD-25-11887`**. The police-report letter is written on this step. It requests **SPD-25-11887**, not claim 401 / `CLM-2025-000401`. It is not sent.
 
 ```sql
-SELECT pd_task_id, task_type_code, incident_report_number, run_id
-FROM "iceberg-base"."car_insurance_claims".pd_task
-WHERE claim_id = 401 AND task_type_code = 'REQUEST_POLICE_REPORT';
+SELECT
+  run_id,
+  next_step,
+  json_extract_scalar(json_parse(payload_json), '$.task_type_code') AS task_type_code,
+  json_extract_scalar(json_parse(payload_json), '$.incident_report_number') AS incident_report_number,
+  json_extract_scalar(json_parse(payload_json), '$.pd_task_id') AS pd_task_id,
+  event_ts
+FROM "iceberg-base"."agent_ops".agent_run_audit
+WHERE pack_id = 'claims' AND entry_id = '401'
+  AND json_extract_scalar(json_parse(payload_json), '$.work_item_kind') = 'pd_task'
+  AND json_extract_scalar(json_parse(payload_json), '$.task_type_code') = 'REQUEST_POLICE_REPORT';
 -- expect SPD-25-11887
 
-SELECT run_id, claim_id, event_type, next_step, agent_role
-FROM "iceberg-base"."car_insurance_claims".agent_run_audit
-WHERE claim_id = '401' AND next_step = 'RequestPoliceReport';
+SELECT run_id, pack_id, entry_id, event_type, next_step, agent_role
+FROM "iceberg-base"."agent_ops".agent_run_audit
+WHERE pack_id = 'claims' AND entry_id = '401' AND next_step = 'RequestPoliceReport';
 ```
 
 The agent does **not** insert a `police_report` row. You do that next.
@@ -252,19 +250,27 @@ If you get `RequestSubroDecision`, `OpenSubrogationCase`, or `PursueSubrogationR
 ## 9. Confirm the work items
 
 ```sql
-SELECT run_id, task_type_code, incident_report_number, task_status_code, pd_task_id
-FROM "iceberg-base"."car_insurance_claims".pd_task
-WHERE claim_id = 401
-ORDER BY created_at;
+SELECT
+  run_id,
+  next_step,
+  json_extract_scalar(json_parse(payload_json), '$.task_type_code') AS task_type_code,
+  json_extract_scalar(json_parse(payload_json), '$.task_status_code') AS task_status_code,
+  json_extract_scalar(json_parse(payload_json), '$.incident_report_number') AS incident_report_number,
+  json_extract_scalar(json_parse(payload_json), '$.pd_task_id') AS pd_task_id,
+  event_ts
+FROM "iceberg-base"."agent_ops".agent_run_audit
+WHERE pack_id = 'claims' AND entry_id = '401'
+  AND json_extract_scalar(json_parse(payload_json), '$.work_item_kind') = 'pd_task'
+ORDER BY event_ts;
 ```
 
-Expect OPEN rows: `COLLECT_INCIDENT_NUMBER`, `REQUEST_POLICE_REPORT` (incident **SPD-25-11887**), `DETERMINE_FAULT`, `PD_REVIEW`. `run_id` is whatever Orchestrator Goal used (typically `demo-401-e2e`).
+Expect OPEN work items: `COLLECT_INCIDENT_NUMBER`, `REQUEST_POLICE_REPORT` (incident **SPD-25-11887**), `DETERMINE_FAULT`, `PD_REVIEW`. `run_id` is whatever Orchestrator Goal used (typically `demo-401-e2e`).
 
 ---
 
 ## 10. Repeat from a clean slate
 
-Run **step 1**, then 2 → 8 again. If you skip the `pd_task` delete, `create_pd_task` hashes `run_id + claim_id + task_type` and the same triple will collide.
+Run **step 1**, then 2 → 8 again. `agent_run_audit` is append-only, so a rerun with the same `run_id` writes another receipt with the same hashed `pd_task_id` in `payload_json`. Use a fresh `run_id`, or delete that `run_id` from `agent_run_audit`. `abandon_agent_audit_run` deletes audit rows for a `run_id` and therefore also deletes the PD work-item record for that `run_id`.
 
 To put 401 back to the original seed (police 5301 + fault 5401) without re-seeding the whole database, run steps **5** and **7** if those counts are 0.
 

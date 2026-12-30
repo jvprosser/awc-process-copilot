@@ -92,16 +92,16 @@ def test_stub_mode_does_not_open_trino(monkeypatch, flag):
     }
 
 
-def test_live_append_uses_catalog_database(monkeypatch):
+def test_live_append_uses_pack_id(monkeypatch):
     monkeypatch.delenv("TRINO_STUB_MODE", raising=False)
     import entry_ops_mcp.audit_writer as writer
 
     calls = []
     real = writer.append_agent_audit_event
 
-    def spy(run_id, event_json, database=None):
-        calls.append((run_id, event_json, database))
-        return real(run_id, event_json, database)
+    def spy(run_id, event_json, pack_id=None):
+        calls.append((run_id, event_json, pack_id))
+        return real(run_id, event_json, pack_id)
 
     monkeypatch.setattr(writer, "append_agent_audit_event", spy)
     sqls = []
@@ -114,14 +114,17 @@ def test_live_append_uses_catalog_database(monkeypatch):
     payload = {"claim_id": "401", "event_type": "OpenSubrogationCase"}
     parsed = record_audit_event("claims", "demo-401", payload)
     assert parsed["ok"] is True
-    assert parsed["database"] == "car_insurance_claims"
+    assert parsed["database"] == "agent_ops"
+    assert parsed["schema"] == "agent_ops"
+    assert parsed["pack_id"] == "claims"
     assert parsed["table"] == "agent_run_audit"
-    assert calls[0] == ("demo-401", payload, "car_insurance_claims")
-    assert "agent_run_audit" in sqls[0]
+    assert calls[0] == ("demo-401", payload, "claims")
+    assert '"iceberg-base"."agent_ops".agent_run_audit' in sqls[0]
+    assert "'claims'" in sqls[0]
     text = '{"claim_id": "401", "event_type": "OpenSubrogationCase"}'
     parsed_text = record_audit_event("claims", "demo-401", text)
     assert parsed_text["ok"] is True
-    assert calls[1] == ("demo-401", text, "car_insurance_claims")
+    assert calls[1] == ("demo-401", text, "claims")
     blocked = run_named_write("claims", "append_agent_audit_event", {"run_id": "demo-401"})
     assert blocked["ok"] is False
     assert "record_audit_event" in blocked["error"]

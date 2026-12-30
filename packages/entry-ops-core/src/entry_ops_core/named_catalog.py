@@ -49,6 +49,10 @@ def load_catalog(path: Path | None = None) -> dict[str, Any]:
     return raw
 
 
+def _catalog_pack_id(catalog: dict[str, Any], package: str) -> str:
+    return str(catalog.get("package") or package or "").strip() or package
+
+
 def execute(
     *,
     op: str,
@@ -276,8 +280,9 @@ def _run_handler(
     except (ImportError, FileNotFoundError, ValueError, OSError) as exc:
         return _error(str(exc), label=name, handler=handler_name)
     bound = dict(bound)
-    if package:
-        bound["pack_id"] = package
+    pack_id = _catalog_pack_id(catalog, package)
+    if pack_id:
+        bound["pack_id"] = pack_id
     handler = registry.get(handler_name)
     if handler is None:
         return _error("handler is not registered", label=name, handler=handler_name)
@@ -335,6 +340,7 @@ def _run_sql(
         rows,
         spec=spec,
         query_rows=runner,
+        pack_id=_catalog_pack_id(catalog, str(catalog.get("package") or "").strip()),
     )
 
 
@@ -346,6 +352,7 @@ def _shape_rows(
     *,
     spec: dict[str, Any] | None = None,
     query_rows: QueryFn | None = None,
+    pack_id: str = "",
 ) -> dict[str, Any]:
     database = bound["database"]
     if shape == "tables":
@@ -425,7 +432,7 @@ def _shape_rows(
         if bool((spec or {}).get("checkpoints")):
             if query_rows is not None:
                 payload["checkpoints"] = _checkpoint_map(
-                    str(bound.get("database") or ""),
+                    str(pack_id or ""),
                     str(bound.get("entry_id") or bound.get("claim_id") or ""),
                     query_rows,
                 )
@@ -435,11 +442,18 @@ def _shape_rows(
     return _error(f"unknown shape: {shape}", label=name)
 
 
-def _checkpoint_map(database: str, entry_id: str, query_rows: QueryFn) -> dict[str, str]:
+def _agent_ops_schema() -> str:
+    schema = (os.getenv("AGENT_OPS_SCHEMA") or "agent_ops").strip() or "agent_ops"
+    if not _IDENT.match(schema):
+        raise ValueError("invalid schema")
+    return schema
+
+
+def _checkpoint_map(pack_id: str, entry_id: str, query_rows: QueryFn) -> dict[str, str]:
     try:
         from entry_ops_mcp.checkpoint_writer import checkpoints_from_rows, latest_checkpoint_sql
     except ImportError:
-        sql = _fallback_checkpoint_sql(database, entry_id)
+        sql = _fallback_checkpoint_sql(pack_id, entry_id)
         loaded = _invoke_sql(query_rows, sql, [])
         if not isinstance(loaded, list):
             return {}
@@ -450,23 +464,26 @@ def _checkpoint_map(database: str, entry_id: str, query_rows: QueryFn) -> dict[s
             value = row.get("response_value")
             found[str(row["checkpoint_key"])] = "" if value is None else str(value)
         return found
-    sql = latest_checkpoint_sql(database, entry_id)
+    sql = latest_checkpoint_sql(pack_id, entry_id)
     loaded = _invoke_sql(query_rows, sql, [])
     if not isinstance(loaded, list):
         return {}
     return checkpoints_from_rows(loaded)
 
 
-def _fallback_checkpoint_sql(database: str, entry_id: str) -> str:
-    if not _IDENT.match(database):
-        raise ValueError("invalid database")
+def _fallback_checkpoint_sql(pack_id: str, entry_id: str) -> str:
+    pack = str(pack_id or "").strip()
+    if not re.match(r"^[a-z][a-z0-9_]{1,48}$", pack):
+        raise ValueError("invalid pack_id")
+    schema = _agent_ops_schema()
+    quoted_pack = pack.replace("'", "''")
     quoted = str(entry_id).replace("'", "''")
     return (
-        "SELECT checkpoint_key, response_value FROM ("
-        " SELECT checkpoint_key, response_value,"
+        "SELECT checkpoint_key, response_value, response_notes FROM ("
+        " SELECT checkpoint_key, response_value, response_notes,"
         " ROW_NUMBER() OVER (PARTITION BY checkpoint_key ORDER BY created_at DESC) AS rn"
-        f' FROM "{{catalog}}"."{database}".entry_checkpoint_response'
-        f" WHERE entry_id = '{quoted}'"
+        f' FROM "{{catalog}}"."{schema}".entry_checkpoint_response'
+        f" WHERE pack_id = '{quoted_pack}' AND entry_id = '{quoted}'"
         ") t WHERE rn = 1"
     )
 

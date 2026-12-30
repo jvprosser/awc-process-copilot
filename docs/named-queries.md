@@ -69,8 +69,8 @@ Distributions live in `packs/retirement_distributions/catalog/`. They are not li
 | [`promote_audit_run`](#promote_audit_run) | `run_id` | none (JSON only) |
 | [`promote_agent_audit_run`](#promote_audit_run) | same | alias of `promote_audit_run` |
 | [`abandon_agent_audit_run`](#abandon_agent_audit_run) | `run_id` | two DELETEs |
-| [`create_litigation_task`](#create_litigation_task) | `run_id`, `event_json` | INSERT `litigation_task` |
-| [`create_pd_task`](#create_pd_task) | `run_id`, `event_json` | INSERT `pd_task` + INSERT `agent_run_audit` |
+| [`create_litigation_task`](#create_litigation_task) | `run_id`, `event_json` | INSERT `agent_run_audit` |
+| [`create_pd_task`](#create_pd_task) | `run_id`, `event_json` | INSERT `agent_run_audit` |
 | [`deny_claim`](#deny_claim) | `run_id`, `event_json` | SELECT status, UPDATE `claim`, INSERT audit |
 | [`deny_fnol`](#deny_fnol) | `run_id`, `event_json` | UPDATE `fnol` DENIED, INSERT audit |
 | [`close_fnol_incident_only`](#close_fnol_incident_only) | `run_id`, `event_json` | UPDATE `fnol` INCIDENT_ONLY, INSERT audit |
@@ -455,12 +455,13 @@ Playbook name for an audit insert. The specialist calls `record_audit_event`. Sa
 `event_ts` uses `CURRENT_TIMESTAMP()` when omitted. JSON fields are string-quoted.
 
 ```sql
-INSERT INTO ${var:database}.agent_run_audit (
-  run_id, event_ts, claim_id, event_type, next_step, agent_role, lane,
+INSERT INTO "iceberg-base"."agent_ops".agent_run_audit (
+  run_id, event_ts, pack_id, entry_id, event_type, next_step, agent_role, lane,
   needs_llm, terminal, reason_probe_ids, payload_json
 ) VALUES (
   '{run_id}',
   CURRENT_TIMESTAMP(),   -- or CAST('{event_ts}' AS TIMESTAMP)
+  'claims',
   '${var:claim_id}',
   '{event_type}',
   '{next_step}',
@@ -478,12 +479,13 @@ INSERT INTO ${var:database}.agent_run_audit (
 ## append_agent_audit_evidence
 
 ```sql
-INSERT INTO ${var:database}.agent_run_evidence (
-  run_id, evidence_ts, claim_id, evidence_type, probe_id,
+INSERT INTO "iceberg-base"."agent_ops".agent_run_evidence (
+  run_id, evidence_ts, pack_id, entry_id, evidence_type, probe_id,
   content_format, content_text, content_uri
 ) VALUES (
   '{run_id}',
   CURRENT_TIMESTAMP(),   -- or CAST('{evidence_ts}' AS TIMESTAMP)
+  'claims',
   '${var:claim_id}',
   '{evidence_type}',
   '{probe_id}',
@@ -510,32 +512,36 @@ No SQL. Same handler as `promote_agent_audit_run`. Rows are already on main; res
 ## abandon_agent_audit_run
 
 ```sql
-DELETE FROM ${var:database}.agent_run_audit WHERE run_id = '{run_id}'
+DELETE FROM "iceberg-base"."agent_ops".agent_run_audit WHERE pack_id = 'claims' AND run_id = '{run_id}'
 ```
 
 ```sql
-DELETE FROM ${var:database}.agent_run_evidence WHERE run_id = '{run_id}'
+DELETE FROM "iceberg-base"."agent_ops".agent_run_evidence WHERE pack_id = 'claims' AND run_id = '{run_id}'
 ```
 
 ---
 
 ## create_litigation_task
 
-`event_json.task_type_code` must be `COMPLETE_FILE`, `ESCALATE_DISCOVERY`, or `DRAFT_HOLD`. `litigation_task_id` is a hash of `run_id:claim_id:task_type`.
+`event_json.task_type_code` must be `COMPLETE_FILE`, `ESCALATE_DISCOVERY`, or `DRAFT_HOLD`. `litigation_task_id` is a hash of `run_id:claim_id:task_type`. The write inserts one `agent_run_audit` row. `payload_json` carries `work_item_kind` `litigation_task` plus the former work-item fields.
 
 ```sql
-INSERT INTO ${var:database}.litigation_task (
-  litigation_task_id, litigation_case_id, claim_id, task_type_code,
-  task_status_code, due_date, run_id, created_at
+INSERT INTO "iceberg-base"."agent_ops".agent_run_audit (
+  run_id, event_ts, pack_id, entry_id, event_type, next_step, agent_role, lane,
+  needs_llm, terminal, reason_probe_ids, payload_json
 ) VALUES (
-  {litigation_task_id},
-  {litigation_case_id},   -- or NULL
-  ${var:claim_id},
-  '{task_type_code}',
-  'OPEN',
-  CAST('{due_date}' AS DATE),   -- or NULL
   '{run_id}',
-  CURRENT_TIMESTAMP()
+  CURRENT_TIMESTAMP(),
+  'claims',
+  '${var:claim_id}',
+  '{next_step}',
+  '{next_step}',
+  'LitigationAgent',
+  'LITIGATION',
+  NULL,
+  FALSE,
+  NULL,
+  '{payload_json}'
 )
 ```
 
@@ -543,24 +549,7 @@ INSERT INTO ${var:database}.litigation_task (
 
 ## create_pd_task
 
-`event_json.task_type_code` must be `COLLECT_INCIDENT_NUMBER`, `REQUEST_POLICE_REPORT`, `DETERMINE_FAULT`, or `PD_REVIEW`. Then one audit receipt. `REQUEST_POLICE_REPORT` stamps `incident_report_number` from `claim_police_intake` when present (playbook owns whether that write is assigned). `COLLECT_INCIDENT_NUMBER` inserts `claim_outbound_message` unless a `COLLECT_INCIDENT_REPORT_NUMBER` row already exists for that `claim_id` (idempotent by claim + purpose, not `run_id`). On skip, the write returns `sms_written=false` and `sms_already_sent=true`.
-
-```sql
-INSERT INTO ${var:database}.pd_task (
-  pd_task_id, claim_id, loss_event_id, task_type_code,
-  task_status_code, due_date, incident_report_number, run_id, created_at
-) VALUES (
-  {pd_task_id},
-  ${var:claim_id},
-  {loss_event_id},   -- or NULL
-  '{task_type_code}',
-  'OPEN',
-  CAST('{due_date}' AS DATE),   -- or NULL
-  '{incident_report_number}',   -- or NULL
-  '{run_id}',
-  CURRENT_TIMESTAMP()
-)
-```
+`event_json.task_type_code` must be `COLLECT_INCIDENT_NUMBER`, `REQUEST_POLICE_REPORT`, `DETERMINE_FAULT`, or `PD_REVIEW`. The write inserts one `agent_run_audit` row. `payload_json` carries `work_item_kind` `pd_task` plus the former work-item fields, including `incident_report_number` from `claim_police_intake` on `REQUEST_POLICE_REPORT` (playbook owns whether that write is assigned). `COLLECT_INCIDENT_NUMBER` inserts `claim_outbound_message` unless a `COLLECT_INCIDENT_REPORT_NUMBER` row already exists for that `claim_id` (idempotent by claim + purpose, not `run_id`). On skip, the write returns `sms_written=false` and `sms_already_sent=true`.
 
 `COLLECT_INCIDENT_NUMBER` also (skip this INSERT when the purpose row already exists):
 
@@ -591,7 +580,7 @@ INSERT INTO ${var:database}.claim_outbound_message (
 )
 ```
 
-Plus the same `INSERT INTO ${var:database}.agent_run_audit …` as `write_audit_event`.
+Then the same `INSERT INTO "iceberg-base"."agent_ops".agent_run_audit …` as `write_audit_event`, with `payload_json.work_item_kind` = `pd_task`.
 
 ---
 
@@ -615,7 +604,7 @@ WHERE claim_id = ${var:claim_id}
 
 ### Audit receipt
 
-Same `INSERT INTO ${var:database}.agent_run_audit …` as `write_audit_event`.
+Same `INSERT INTO "iceberg-base"."agent_ops".agent_run_audit …` as `write_audit_event`.
 
 ---
 

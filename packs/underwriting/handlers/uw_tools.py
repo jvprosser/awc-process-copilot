@@ -144,7 +144,7 @@ def get_submission_routing_signals(
 
         qr = _qr
     try:
-        checkpoint_rows = qr(latest_checkpoint_sql(db, str(sid)))
+        checkpoint_rows = qr(latest_checkpoint_sql("underwriting", str(sid)))
     except Exception as exc:
         return json.dumps({"error": str(exc), "claim_id": sid, "database": db})
     return json.dumps(

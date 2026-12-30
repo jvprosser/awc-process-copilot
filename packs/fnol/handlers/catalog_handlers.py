@@ -33,14 +33,18 @@ def get_handlers() -> dict[str, Callable[[dict[str, Any]], str]]:
 
     return {
         "get_fnol_routing_signals": lambda p: fnol_tools.get_fnol_routing_signals(
-            str(p["fnol_id"]), database(p)
+            str(p["fnol_id"]), database(p), pack_id=str(p.get("pack_id") or "fnol")
         ),
-        "deny_fnol": lambda p: fnol_writes.deny_fnol(str(p["run_id"]), _event(p), database(p)),
+        "deny_fnol": lambda p: fnol_writes.deny_fnol(
+            str(p["run_id"]), _event(p), database(p), pack_id=str(p.get("pack_id") or "fnol")
+        ),
         "close_fnol_incident_only": lambda p: fnol_writes.close_fnol_incident_only(
-            str(p["run_id"]), _event(p), database(p)
+            str(p["run_id"]), _event(p), database(p), pack_id=str(p.get("pack_id") or "fnol")
         ),
         "convert_fnol_to_claim": lambda p: fnol_writes.convert_fnol_to_claim(
-            str(p["run_id"]), _event(p), database(p)
+            str(p["run_id"]), _event(p), database(p), pack_id=str(p.get("pack_id") or "fnol")
         ),
-        "review_fnol": lambda p: fnol_writes.review_fnol(str(p["run_id"]), _event(p), database(p)),
+        "review_fnol": lambda p: fnol_writes.review_fnol(
+            str(p["run_id"]), _event(p), database(p), pack_id=str(p.get("pack_id") or "fnol")
+        ),
     }

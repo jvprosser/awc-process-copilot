@@ -9,7 +9,7 @@ from typing import Any, Callable
 
 from entry_ops_mcp.audit_writer import insert_audit_event_sql, validate_run_id
 from entry_ops_mcp.checkpoint_writer import checkpoints_from_rows, latest_checkpoint_sql
-from entry_ops_mcp.sql_utils import coerce_bool, qualify, sql_quote, validate_ident
+from entry_ops_mcp.sql_utils import coerce_bool, get_agent_ops_schema, qualify, sql_quote, validate_ident
 
 QueryFn = Callable[[str], list[dict[str, Any]]]
 DmlFn = Callable[[str], str]
@@ -116,7 +116,7 @@ LIMIT 1
 """.strip()
 
 
-def _signals_sql(fnol_id: int, database: str) -> str:
+def _signals_sql(fnol_id: int, database: str, pack_id: str = "fnol_voice") -> str:
     db = qualify(database)
     fid = int(fnol_id)
     return f"""
@@ -133,8 +133,9 @@ unl AS (
   WHERE f.fnol_id = {fid} AND pd.driver_id IS NULL
 ),
 done AS (
-  SELECT COUNT(*) AS cnt FROM {db}.agent_run_audit
-  WHERE claim_id = {sql_quote(str(fid))} AND event_type = 'FNOL_VOICE_INTAKE_FINALIZED'
+  SELECT COUNT(*) AS cnt FROM {qualify(get_agent_ops_schema())}.agent_run_audit
+  WHERE pack_id = {sql_quote(pack_id)} AND entry_id = {sql_quote(str(fid))}
+    AND event_type = 'FNOL_VOICE_INTAKE_FINALIZED'
 )
 SELECT (inj.cnt > 0) AS has_injury, (tpv.cnt > 0) AS has_third_party_vehicle,
        (unl.cnt > 0) AS has_unlisted_insured_operator,
@@ -161,12 +162,13 @@ def get_fnol_voice_spine(params: dict[str, Any]) -> str:
 def get_fnol_voice_routing_signals(params: dict[str, Any]) -> str:
     fid = _parse_fnol_id(params.get("fnol_id") or params.get("entry_id"))
     database = _database(params.get("database"))
+    pack_id = str(params.get("pack_id") or "fnol_voice").strip() or "fnol_voice"
     qr = _query()
     spine_rows = qr(_spine_sql(fid, database))
     spine = dict(spine_rows[0]) if spine_rows else {}
-    signal_rows = qr(_signals_sql(fid, database))
+    signal_rows = qr(_signals_sql(fid, database, pack_id))
     flags = dict(signal_rows[0]) if signal_rows else {}
-    checkpoints = checkpoints_from_rows(qr(latest_checkpoint_sql(database, str(fid))))
+    checkpoints = checkpoints_from_rows(qr(latest_checkpoint_sql(pack_id, str(fid))))
     signals = {
         "has_injury": bool(coerce_bool(flags.get("has_injury"))),
         "has_third_party_vehicle": bool(coerce_bool(flags.get("has_third_party_vehicle"))),
@@ -181,12 +183,12 @@ def get_fnol_voice_routing_signals(params: dict[str, Any]) -> str:
     return _dump({"fnol_id": fid, "signals": signals})
 
 
-def _audit(database: str, run_id: str, fnol_id: int, event_type: str, next_step: str) -> str:
+def _audit(run_id: str, fnol_id: int, event_type: str, next_step: str, pack_id: str = "fnol_voice") -> str:
     return insert_audit_event_sql(
-        database,
+        pack_id,
         {
             "run_id": run_id,
-            "claim_id": str(fnol_id),
+            "entry_id": str(fnol_id),
             "event_type": event_type,
             "next_step": next_step,
             "agent_role": "FnolVoiceAgent",
@@ -242,7 +244,8 @@ def create_draft_fnol(params: dict[str, Any]) -> str:
         f"{policy_id}, {vehicle_id}, {loss_event_id}, NULL, 'OPEN', NULL, "
         f"{sql_quote(rid)}, CURRENT_TIMESTAMP)"
     )
-    dml(_audit(database, rid, fnol_id, "FNOL_DRAFT_CREATED", "CreateDraftFnol"))
+    pack_id = str(params.get("pack_id") or "fnol_voice").strip() or "fnol_voice"
+    dml(_audit(rid, fnol_id, "FNOL_DRAFT_CREATED", "CreateDraftFnol", pack_id))
     return _dump({"ok": True, "fnol_id": fnol_id, "fnol_number": number, "run_id": rid})
 
 
@@ -267,7 +270,8 @@ def finalize_fnol_intake(params: dict[str, Any]) -> str:
         return _dump({"ok": False, "error": str(exc)})
     database = _database(params.get("database"))
     qr = _query()
-    latest = checkpoints_from_rows(qr(latest_checkpoint_sql(database, str(fid))))
+    pack_id = str(params.get("pack_id") or "fnol_voice").strip() or "fnol_voice"
+    latest = checkpoints_from_rows(qr(latest_checkpoint_sql(pack_id, str(fid))))
     missing = [key for key in _INTAKE_KEYS if not str(latest.get(key) or "").strip()]
     if missing:
         return _dump({"ok": False, "error": f"intake checkpoints missing: {', '.join(missing)}"})
@@ -305,7 +309,7 @@ def finalize_fnol_intake(params: dict[str, Any]) -> str:
                 f"INSERT INTO {db}.fnol_third_party_vehicle (fnol_third_party_vehicle_id, fnol_id, created_at) "
                 f"VALUES ({vehicle_row}, {fid}, CURRENT_TIMESTAMP)"
             )
-    dml(_audit(database, rid, fid, "FNOL_VOICE_INTAKE_FINALIZED", "FinalizeFnolIntake"))
+    dml(_audit(rid, fid, "FNOL_VOICE_INTAKE_FINALIZED", "FinalizeFnolIntake", pack_id))
     return _dump({"ok": True, "fnol_id": fid, "run_id": rid})
 
 
@@ -360,7 +364,8 @@ def _triage(params: dict[str, Any], label: str, status: str, *, claim: bool) -> 
             f"UPDATE {db}.fnol SET triage_status_code = {sql_quote(status)} "
             f"WHERE fnol_id = {fid} AND UPPER(COALESCE(triage_status_code, '')) IN ('OPEN', 'ADJUSTER_REVIEW')"
         )
-    dml(_audit(database, rid, fid, _STEPS[label], _STEPS[label]))
+    pack_id = str(params.get("pack_id") or "fnol_voice").strip() or "fnol_voice"
+    dml(_audit(rid, fid, _STEPS[label], _STEPS[label], pack_id))
     payload: dict[str, Any] = {
         "ok": True,
         "fnol_id": fid,

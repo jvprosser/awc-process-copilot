@@ -942,25 +942,6 @@ WITH (
 );
 
 
-CREATE TABLE IF NOT EXISTS "iceberg-base"."car_insurance_claims".litigation_task (
-  litigation_task_id        BIGINT    COMMENT 'PK. Surrogate litigation task id.',
-  litigation_case_id        BIGINT    COMMENT 'FK -> litigation_case.litigation_case_id (nullable if suit row missing).',
-  claim_id                  BIGINT    COMMENT 'FK -> claim.claim_id.',
-  task_type_code            VARCHAR    COMMENT 'COMPLETE_FILE | ESCALATE_DISCOVERY | DRAFT_HOLD.',
-  task_status_code          VARCHAR    COMMENT 'OPEN | DONE | CANCELLED.',
-  due_date                  DATE      COMMENT 'Optional due date.',
-  run_id                    VARCHAR    COMMENT 'Agent run that created the task.',
-  created_at                TIMESTAMP(6) COMMENT 'Row creation timestamp.'
-
-)
-COMMENT 'Work item opened by LitigationAgent from playbook next_step (file completeness or discovery aging).'
-WITH (
-  format = 'PARQUET',
-  format_version = 2,
-  partitioning = ARRAY['task_status_code', 'year(created_at)']
-);
-
-
 CREATE TABLE IF NOT EXISTS "iceberg-base"."car_insurance_claims".claim_police_intake (
   claim_id                  BIGINT    COMMENT 'FK -> claim.claim_id.',
   incident_report_number    VARCHAR    COMMENT 'Agency incident / exchange-slip number from the policyholder.',
@@ -993,26 +974,6 @@ WITH (
   format = 'PARQUET',
   format_version = 2,
   partitioning = ARRAY['purpose_code', 'year(created_at)']
-);
-
-
-CREATE TABLE IF NOT EXISTS "iceberg-base"."car_insurance_claims".pd_task (
-  pd_task_id                BIGINT    COMMENT 'PK. Surrogate PD work-item id.',
-  claim_id                  BIGINT    COMMENT 'FK -> claim.claim_id.',
-  loss_event_id             BIGINT    COMMENT 'Optional FK -> loss_event.loss_event_id.',
-  task_type_code            VARCHAR    COMMENT 'COLLECT_INCIDENT_NUMBER | REQUEST_POLICE_REPORT | DETERMINE_FAULT | PD_REVIEW.',
-  task_status_code          VARCHAR    COMMENT 'OPEN | DONE | CANCELLED.',
-  due_date                  DATE      COMMENT 'Optional due date.',
-  incident_report_number    VARCHAR    COMMENT 'Agency incident number for REQUEST_POLICE_REPORT (from claim_police_intake).',
-  run_id                    VARCHAR    COMMENT 'Agent run that created the task.',
-  created_at                TIMESTAMP(6) COMMENT 'Row creation timestamp.'
-
-)
-COMMENT 'Work item opened by PdClaimsAgent from playbook next_step (collect incident number, police report request, fault, or PD review).'
-WITH (
-  format = 'PARQUET',
-  format_version = 2,
-  partitioning = ARRAY['task_status_code', 'year(created_at)']
 );
 
 

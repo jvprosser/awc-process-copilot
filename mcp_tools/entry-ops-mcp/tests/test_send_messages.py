@@ -73,7 +73,7 @@ def test_send_tools_use_plain_str_parameters():
     for fn in (send_email_message, send_sms_message):
         for name, param in inspect.signature(fn).parameters.items():
             assert param.annotation in (str, "str")
-            if name == "run_id":
+            if name in {"run_id", "document_id", "sha256"}:
                 assert param.default == ""
 
 
@@ -101,7 +101,8 @@ def test_send_sms_fails_closed_on_blank_or_placeholder():
     assert no_digits["ok"] is False
 
 
-def test_send_email_returns_dummy_receipt():
+def test_send_email_returns_dummy_receipt(monkeypatch):
+    monkeypatch.setenv("TRINO_STUB_MODE", "1")
     result = send_email_message(
         "underwriting",
         "9100",
@@ -119,7 +120,8 @@ def test_send_email_returns_dummy_receipt():
     assert result["run_id"] == "run-underwriting-9100-cdec6a58"
 
 
-def test_send_sms_returns_dummy_receipt():
+def test_send_sms_returns_dummy_receipt(monkeypatch):
+    monkeypatch.setenv("TRINO_STUB_MODE", "1")
     result = send_sms_message("claims", "401", "+15550100", "Please send the police report.")
     assert result["ok"] is True
     assert result["dummy"] is True

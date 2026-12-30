@@ -336,3 +336,17 @@ def test_fnol_voice_playbook_accepts_voice_and_rejects_a_bad_rate(tmp_path, monk
     invalid = validate_pack_draft("fnol_voice", workspace_id="voice-bad")
     assert invalid["valid"] is False
     assert "R-PB-04" in _rules(invalid)
+
+
+def test_claims_reason_codes_validate_and_invalid_taxonomy_is_r_pb_04(tmp_path):
+    report = validate_root(REPO / "packs" / "claims")
+    assert report["valid"] is True
+    pack = tmp_path / "claims"
+    shutil.copytree(REPO / "packs" / "claims", pack)
+    play_path = pack / "playbook" / "playbook.yaml"
+    play = yaml.safe_load(play_path.read_text(encoding="utf-8"))
+    play["checkpoint_reason_codes"]["subro_waiver_approved"]["PURSUE"]["bad-code"] = "Nope"
+    play_path.write_text(yaml.safe_dump(play), encoding="utf-8")
+    invalid = validate_root(pack)
+    assert invalid["valid"] is False
+    assert "R-PB-04" in _rules(invalid)

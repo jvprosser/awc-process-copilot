@@ -36,8 +36,5 @@ WITH (
   partitioning = ARRAY['purpose_code', 'year(created_at)']
 );
 
--- Existing pd_task tables: add the incident-number column (no-op if already present).
-ALTER TABLE "iceberg-base"."car_insurance_claims".pd_task ADD COLUMN incident_report_number VARCHAR COMMENT 'Agency incident number for REQUEST_POLICE_REPORT.';
-
 
 
